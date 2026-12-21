@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:robyne/app/router.dart';
 import 'package:robyne/core/theme/application/theme_providers.dart';
+import 'package:robyne/features/mobile/presentation/mobile_pages.dart';
 import 'package:robyne/core/theme/domain/theme_layout.dart';
 import 'package:robyne/core/theme/domain/theme_navigation.dart';
 import 'package:robyne/core/theme/domain/theme_package.dart';
@@ -36,74 +37,70 @@ import 'package:robyne/features/search/domain/music_item.dart';
 /// actually moves.
 const Size _phonePortrait = Size(400, 800);
 const Size _phoneLandscape = Size(800, 360);
-const Size _narrowDesktop = Size(760, 760);
+const Size _tablet = Size(760, 760);
 const Size _desktop = Size(1280, 900);
 
 void main() {
   group('flagship shell survives every size class', () {
-    for (final size in <Size>[_phonePortrait, _phoneLandscape, _desktop]) {
+    for (final size in <Size>[
+      _phonePortrait,
+      _phoneLandscape,
+      _tablet,
+      _desktop,
+    ]) {
       testWidgets('renders at $size with no overflow', (tester) async {
         await _pumpShell(tester, size, _xuan());
         expect(tester.takeException(), isNull);
       });
     }
 
-    testWidgets('landscape phone keeps content and both bars', (tester) async {
-      // The regression ADR-001 was written for: a 800x360 window that used to
-      // borrow the desktop shell, clip the rail, and lose the transport row.
-      await _pumpShell(tester, _phoneLandscape, _xuan());
+    testWidgets(
+      'landscape phone and tablet put the same two tabs on the left',
+      (tester) async {
+        for (final size in <Size>[_phoneLandscape, _tablet]) {
+          await _pumpShell(
+            tester,
+            size,
+            _xuan(),
+            overrides: <Object>[
+              playlistControllerProvider.overrideWith(_SeededHomePlaylists.new),
+            ],
+          );
 
-      expect(find.byType(RobyneShell), findsOneWidget);
-      expect(find.byType(PlayerBar), findsOneWidget);
-      expect(find.byKey(const Key('shell-nav-bottom')), findsOneWidget);
-      expect(find.byKey(const Key('shell-nav-left')), findsNothing);
-      expect(find.byKey(const Key('shell-nav-right')), findsNothing);
-      // nine destinations still reachable without overflowing
-      expect(find.byIcon(Icons.search), findsWidgets);
-      expect(tester.takeException(), isNull);
-    });
+          expect(find.byType(RobyneShell), findsOneWidget);
+          expect(find.byType(PlayerBar), findsOneWidget);
+          expect(find.byType(MobilePages), findsOneWidget);
+          expect(find.byKey(const Key('shell-nav-bottom')), findsNothing);
+          final nav = find.byKey(const Key('shell-nav-left'));
+          expect(nav, findsOneWidget);
+          expect(
+            find.descendant(of: nav, matching: find.text('首页')),
+            findsOneWidget,
+          );
+          expect(
+            find.descendant(of: nav, matching: find.text('我的')),
+            findsOneWidget,
+          );
+          expect(
+            find.descendant(of: nav, matching: find.byType(InkWell)),
+            findsNWidgets(2),
+          );
+          // The desktop rail's icon-only intermediate state is gone.
+          expect(find.byIcon(Icons.explore_outlined), findsNothing);
+          expect(find.text('我喜欢'), findsOneWidget);
+          expect(find.text('全部歌单'), findsNothing);
+          expect(tester.takeException(), isNull);
+          await tester.pumpWidget(const SizedBox.shrink());
+          await tester.pump();
+        }
+      },
+    );
 
-    testWidgets('portrait phone also uses the bottom nav', (tester) async {
+    testWidgets('portrait phone uses the bottom two tabs', (tester) async {
       await _pumpShell(tester, _phonePortrait, _xuan());
+      expect(find.byType(MobilePages), findsOneWidget);
       expect(find.byKey(const Key('shell-nav-bottom')), findsOneWidget);
       expect(find.byKey(const Key('shell-nav-left')), findsNothing);
-    });
-
-    testWidgets('a narrow desktop window keeps a compact side rail', (
-      tester,
-    ) async {
-      // 760dp is too narrow for the full rail but still a desktop-shaped
-      // window. Switching to a bottom bar here made the window feel like a
-      // different app the moment it was narrowed.
-      await _pumpShell(tester, _narrowDesktop, _xuan());
-
-      expect(find.byKey(const Key('shell-nav-left')), findsOneWidget);
-      expect(find.byKey(const Key('shell-nav-bottom')), findsNothing);
-      expect(
-        find.descendant(
-          of: find.byKey(const Key('shell-nav-left')),
-          matching: find.text('发现'),
-        ),
-        findsNothing,
-      );
-      expect(
-        find.descendant(
-          of: find.byKey(const Key('shell-nav-left')),
-          matching: find.byIcon(Icons.explore),
-        ),
-        findsOneWidget,
-      );
-      final searchField = find.byKey(const Key('topbar-search-submit'));
-      expect(searchField, findsOneWidget);
-      expect(
-        tester
-            .getSize(
-              find.ancestor(of: searchField, matching: find.byType(TextField)),
-            )
-            .width,
-        lessThan(430),
-      );
-      expect(tester.takeException(), isNull);
     });
 
     testWidgets(
@@ -666,30 +663,27 @@ void main() {
     });
   });
 
-  testWidgets('the phone liked entry returns from the playlist overview', (
+  testWidgets('the two-tab phone bar stays highlighted on the selected root', (
     tester,
   ) async {
     await _pumpShell(tester, _phonePortrait, _xuan());
-    final container = ProviderScope.containerOf(
-      tester.element(find.byType(RobyneShell)),
-    );
-
-    container.read(selectedPlaylistIdProvider.notifier).showOverview();
-    container.read(selectedTabProvider.notifier).select(RobyneTab.playlists);
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 300));
-    expect(container.read(selectedPlaylistIdProvider), overviewPlaylistId);
 
     await tester.tap(
       find.descendant(
         of: find.byKey(const Key('shell-nav-bottom')),
-        matching: find.byIcon(Icons.favorite),
+        matching: find.byIcon(Icons.person_outline),
       ),
     );
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
 
-    expect(container.read(selectedPlaylistIdProvider), isNull);
+    expect(
+      find.descendant(
+        of: find.byKey(const Key('shell-nav-bottom')),
+        matching: find.byIcon(Icons.person),
+      ),
+      findsOneWidget,
+    );
     expect(tester.takeException(), isNull);
   });
 
@@ -805,28 +799,41 @@ void main() {
     });
 
     testWidgets(
-      'portrait phone keeps both sections and drops the old shelves',
+      'portrait phone shows the redesigned home instead of the old catalogue',
       (tester) async {
-        await _pumpShell(tester, _phonePortrait, _xuan());
+        await _pumpShell(
+          tester,
+          _phonePortrait,
+          _xuan(),
+          overrides: [
+            playlistControllerProvider.overrideWith(
+              _SeededPlaylistController.new,
+            ),
+          ],
+        );
 
-        expect(find.text('排行榜'), findsOneWidget);
-        expect(find.text('热门歌单'), findsOneWidget);
+        expect(find.text('推荐'), findsOneWidget);
+        expect(find.text('推荐歌单'), findsOneWidget);
+        expect(find.text('自建歌单'), findsOneWidget);
+        expect(find.text('收藏歌单'), findsOneWidget);
+        expect(find.text('排行榜'), findsNothing);
+        expect(find.text('热门歌单'), findsNothing);
         expect(find.text('分类歌单'), findsNothing);
-        expect(find.text('红心歌曲'), findsNothing);
         expect(tester.takeException(), isNull);
       },
     );
 
-    testWidgets('landscape phone stacks the two sections without overflow', (
+    testWidgets('landscape phone keeps the redesigned home without overflow', (
       tester,
     ) async {
       await _pumpShell(tester, _phoneLandscape, _xuan());
 
-      // 800x360 is the historical overflow case: the compact header plus two
-      // stacked sections must still fit.
-      expect(find.text('排行榜'), findsOneWidget);
-      expect(find.text('热门歌单'), findsOneWidget);
+      expect(find.byType(MobilePages), findsOneWidget);
+      expect(find.text('推荐'), findsOneWidget);
+      expect(find.text('推荐歌单'), findsOneWidget);
       expect(find.text('为你推荐'), findsNothing);
+      expect(find.text('排行榜'), findsNothing);
+      expect(find.text('热门歌单'), findsNothing);
       expect(tester.takeException(), isNull);
     });
 
@@ -959,6 +966,19 @@ class _SeededPlaylistController extends PlaylistController {
       id: 'playlist:rail',
       name: 'Rail playlist',
       isFavorites: false,
+      items: <PlaybackItem>[],
+    ),
+  ];
+}
+
+/// The mobile home's pinned liked-songs card needs a real favorites row.
+class _SeededHomePlaylists extends PlaylistController {
+  @override
+  Future<List<MusicPlaylist>> build() async => const <MusicPlaylist>[
+    MusicPlaylist(
+      id: 'favorites',
+      name: '我喜欢',
+      isFavorites: true,
       items: <PlaybackItem>[],
     ),
   ];

@@ -1,17 +1,17 @@
 {
   "topBarVisible": false,
   "topExtent": 0.0,
-  "bottomExtent": 96.0,
-  "leftExtent": 0.0,
+  "bottomExtent": 48.0,
+  "leftExtent": 72.0,
   "rightExtent": 0.0,
-  "navSlot": "bottom",
+  "navSlot": "left",
   "navIconOnly": true,
   "queueSlot": null,
   "queueSideExtent": 0.0,
   "queueOverlay": false,
   "playerBarHeight": 48.0,
   "playerMini": true,
-  "navBarBottomHeight": 48.0,
-  "contentWidth": 800.0,
-  "contentHeight": 264.0
+  "navBarBottomHeight": 0.0,
+  "contentWidth": 728.0,
+  "contentHeight": 312.0
 }

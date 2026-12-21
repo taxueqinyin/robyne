@@ -59,6 +59,72 @@ Turning it into a supported platform takes two things:
 The Release entitlements already allow network access and user-selected
 file read/write, which the plugins and the local library import need.
 
+## Windows installer
+
+The release publishes two Windows artifacts: `robyne-windows-x64-*.zip` (the
+release folder, run it in place) and `Robyne-Setup-*.exe`, which installs the
+same folder for anyone who would rather double-click than manage a directory.
+
+```powershell
+./tool/build_windows_installer.ps1                     # flutter build + ISCC
+./tool/build_windows_installer.ps1 -SkipFlutterBuild   # reuse the last release build
+```
+
+It needs Inno Setup 6 (`winget install --id JRSoftware.InnoSetup -e`); the
+script finds it under Program Files, `%LOCALAPPDATA%\Programs` or `PATH`, or
+accepts `-IsccPath`. Inno Setup is a build tool, so it is not vendored, and
+`windows\installer\robyne.iss` is the installer's source. The version comes
+from pubspec.yaml — there is nothing else to bump.
+
+### What the installer does
+
+- **Per-user, no UAC.** `PrivilegesRequired=lowest` installs into
+  `%LOCALAPPDATA%\Programs\Robyne`. Nothing about a music player needs
+  administrator rights, and the app already keeps its state in
+  `%APPDATA%\com.robyne\robyne`.
+- **Start Menu, not a folder.** One `Robyne` shortcut directly in Programs,
+  plus `卸载 Robyne`. The desktop shortcut is an opt-in task, unchecked by
+  default.
+- **An honest uninstaller.** It removes what it installed and registers itself
+  in Settings → Apps. It does **not** touch `%APPDATA%\com.robyne\robyne`,
+  where the library, playlists, plugins, themes, downloads and audio cache
+  live. Deleting a user's library on uninstall is not a default worth having.
+- **Upgrades replace, never stack.** The `AppId` in `robyne.iss`
+  (`{D7775A51-3E29-4700-9E20-5660D4B7BC35}`) is what Windows uses to recognise
+  the next release as the same product. **Never change it once a build has
+  shipped** — a new id installs a second copy beside the first, with its own
+  uninstall entry, racing the old one for the same data.
+- **A running Robyne is closed first.** Its close button only hides the
+  window to the tray, so Restart Manager's polite request is ignored and an
+  upgrade would abort on the locked `robyne.exe`. `[Code] PrepareToInstall`
+  asks the user (or, when silent, just does it) and ends the process before
+  Setup copies files. `CloseApplications=yes` stays on as the fallback for
+  anything else holding the folder open.
+- **No licence page.** MIT is a notice, not an agreement, so `LICENSE.txt` is
+  installed next to the exe instead of asking the user to accept something.
+
+### Localisation
+
+`windows\installer\ChineseSimplified.isl` is a deliberately partial
+translation: the strings a normal install and uninstall put on screen. Inno
+Setup fills everything else from `Default.isl` (English), which is why ISCC
+prints one warning per fallback message — `/Q` in the build script keeps those
+out of the log while errors still surface. Add a line there when a page shows
+English.
+
+### It is unsigned, and users will notice
+
+Neither the installer nor `robyne.exe` carries an Authenticode signature, so
+the first user to run it sees SmartScreen's "Windows protected your PC" and
+has to click *More info → Run anyway*. Nothing in the build can fix that: only
+a code-signing certificate can, and a certificate costs money and an identity
+check (an OV/EV certificate, or Azure Trusted Signing as a subscription).
+
+When one is available, sign **both** the app exe and the installer with
+`signtool` — exe before ISCC, installer after — and timestamp the signatures,
+because an untimestamped signature stops being valid when the certificate
+expires.
+
 ## Android signing
 
 Android signing is self-signed. Nothing needs to be applied for, nobody

@@ -105,6 +105,18 @@ abstract final class FixtureData {
       isFavorites: false,
       items: <PlaybackItem>[track(6), track(7), track(2)],
     ),
+    MusicPlaylist(
+      id: 'collection:fixture-1',
+      name: '收藏的国风',
+      isFavorites: false,
+      items: <PlaybackItem>[track(2), track(5)],
+    ),
+    MusicPlaylist(
+      id: 'collection:fixture-2',
+      name: '收藏的动画',
+      isFavorites: false,
+      items: <PlaybackItem>[track(1), track(3), track(6)],
+    ),
   ];
 
   /// Search results from two plugins, so the page shows its source filter.

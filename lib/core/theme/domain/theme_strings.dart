@@ -74,9 +74,18 @@ enum ThemeStringKey {
   // design labels the same destination `我喜欢` on a desktop rail and `我的`
   // in a phone tab, and collapsing them would lose that distinction.
   tabDiscover('tab.discover', 'Discover'),
+  tabHome('tab.home', 'Home'),
   tabLibrary('tab.library', 'Library'),
   tabSearch('tab.search', 'Search'),
   tabMine('tab.mine', 'Mine'),
+
+  // Mobile home chrome: the two-tab composition's own labels.
+  mobileHomeTitle('mobile.home.title', '推荐'),
+  mobileMyPlaylists('mobile.home.myPlaylists', '我的歌单'),
+  mobileRecommendedPlaylists('mobile.home.recommendedPlaylists', '推荐歌单'),
+  mobileRankings('mobile.home.rankings', '榜单'),
+  mobileHistory('mobile.home.history', '播放历史'),
+  mobileLocalMusic('mobile.home.localMusic', '本地音乐'),
 
   // Top bar.
   searchHint('search.hint', 'Search songs, artists, albums'),
@@ -84,7 +93,7 @@ enum ThemeStringKey {
   searchStop('search.stop', 'Stop'),
 
   // Queue panel.
-  queueTitle('queue.title', 'Now playing'),
+  queueTitle('queue.title', '当前播放'),
 
   /// The queue's item count. `{count}` is replaced with the number.
   ///
@@ -315,10 +324,14 @@ enum ThemeStringKey {
   modeSingleLoop('mode.singleLoop', 'Loop one'),
   modeTooltip('mode.tooltip', 'Playback mode'),
 
+  /// Compact queue toolbar label: `{mode}` is the current playback mode and
+  /// `{count}` is the queue length.
+  queueModeCount('queue.modeCount', '{mode}({count})'),
+
   // The queue/history page's own chrome. The docked queue panel has its slots
   // above; these are the full-page surface's headings and actions.
   queuePageTitle('queue.pageTitle', 'Queue'),
-  queueTabHistory('queue.tab.history', 'History'),
+  queueTabHistory('queue.tab.history', '历史记录'),
   queueHistoryEmpty('queue.historyEmpty', 'History is empty'),
   queueClearHistory('queue.clearHistory', 'Clear history'),
   queueRemove('queue.remove', 'Remove'),
@@ -343,8 +356,8 @@ enum ThemeStringKey {
   // Playlists surface chrome.
   playlistsTitle('playlists.title', 'Playlists'),
   playlistsLikedTitle('playlists.likedTitle', 'Liked songs'),
-  playlistsOwnedTab('playlists.ownedTab', 'Created'),
-  playlistsCollectionsTab('playlists.collectionsTab', 'Saved'),
+  playlistsOwnedTab('playlists.ownedTab', '自建歌单'),
+  playlistsCollectionsTab('playlists.collectionsTab', '收藏歌单'),
   playlistsAll('playlists.all', 'All playlists'),
   playlistsNew('playlists.new', 'New playlist'),
   playlistsEmpty('playlists.empty', 'No playlists'),

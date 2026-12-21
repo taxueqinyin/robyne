@@ -49,7 +49,7 @@
 
 队列必须与播放条右区的「播放列表」入口同侧：默认停靠在内容区右侧。触发点、光标运动方向和展开位置在同一侧，符合就近操作原则；皮肤或布局把导航移到右侧时，播放条与队列整体镜像。
 
-### 2.2 移动端（compact / medium width）
+### 2.2 移动端竖屏（`phonePortrait`）
 
 ```jsonc
 {
@@ -61,39 +61,44 @@
 }
 ```
 
+### 2.2.1 平板形态（`tablet`）
+
+横屏手机、阔折叠、平板及中等宽度窗口仍然是同一套移动端页面：内容、播放条和两 Tab 都不变，只把 `navBar` 从 `bottom` 换到 `left`。不存在只显示 logo / 图标的侧栏中间态。
+
+```jsonc
+{
+  "tablet": [
+    { "region": "content",   "slot": "center" },
+    { "region": "playerBar", "slot": "bottom", "size": 0.12 },
+    { "region": "navBar",    "slot": "left",   "size": 0.09 }
+  ]
+}
+```
+
 `topBar` 在移动端完全不出现。搜索入口收进内容区顶部：首页头部一条（`mobile-portrait.png` 的 `.msearch`），**搜索结果页正文再一条**。后者不是重复——手机没有 `topBar`，全局搜索框在屏幕上根本不存在，结果页若不自带输入框，用户想换关键词就只能退回首页头部；桌面端不渲染这一条，因为 `topBar` 已经提供了唯一输入框（`ShellChrome.topBarVisible` 是这里的判据）。
 
 ### 2.3 桌面 compact-height 退化
 
-窗口高度 compact 时，按顺序：
+桌面形态在窗口高度 compact 时由 `RobyneLayoutForms` 归为平板形态：仍是左侧两 Tab 与移动端页面，不再把桌面侧栏退化成图标条。播放条、顶栏等尺寸压缩仍由 `RobyneShellPlan` 按高度预算处理。
 
-1. `queue` 收为右侧 overlay
+尺寸预算按顺序处理：
+
+1. `queue` 收为 overlay 或移除侧栏占位
 2. `topBar` 压到 0.04
 3. `playerBar` 降为 mini bar
-4. `navBar` 收成图标条（labelMode=none）
+4. 平板左侧两 Tab 保持文字；仅极短底部 Tab 才省略文字
 
-### 2.3.1 侧栏的“死区”必须塌成胶囊
-
-比例换 dp 是应用的事（D7），不是皮肤的。侧栏有一条皮肤比例恰好落不进去的带：
-
-| 解析出的侧栏宽 | 该画什么 | 该占多少 |
-|---|---|---|
-| ≥ 168dp | 图标 + 标签 | 皮肤声明的比例 |
-| < 168dp | 只画图标 | **72dp 胶囊，不是比例值** |
-
-落在中间带的宽度是纯浪费：旗舰皮肤 0.18 的比例在 760dp 窗口上算出 137dp，比它实际画的 22dp 图标宽了 65dp，那 65dp 只是居中图标两侧的空白。所以解析侧栏时若宽度低于标签阈值，就同时设 `navIconOnly = true` 并把该侧压到 72dp——把省下的宽度还给 `content`。
-
-只压 nav 所在的一侧。另一侧可能是停靠的 queue，它的 240dp 是队列自己的内容，不该被侧栏的胶囊规则挤掉。
+桌面侧栏始终以完整文字渲染。用户手动把侧栏拖到标签阈值以下时，该侧栏本身会临时隐藏标签；这是用户对单个控件的尺寸操作，不是一个独立的响应式布局形态。
 
 ### 2.4 区域集合就是这 5 个
 
-| 区域 | 桌面 | 移动端 |
-|---|---|---|
-| `topBar` | top，搜索 + 窗口控制 | 不出现 |
-| `navBar` | left，可被皮肤挪到 right | bottom tab |
-| `content` | center，必有 | center，必有 |
-| `playerBar` | bottom | bottom |
-| `queue` | right，与入口同侧；可与 content 并列 | 收进 content |
+| 区域 | 桌面 | 手机竖屏 | 平板形态 |
+|---|---|---|---|
+| `topBar` | top，搜索 + 窗口控制 | 不出现 | 不出现 |
+| `navBar` | left，可被皮肤挪到 right | bottom 两 Tab | left 两 Tab |
+| `content` | center，必有 | center，必有 | center，必有 |
+| `playerBar` | bottom | bottom | bottom |
+| `queue` | right，与入口同侧；可与 content 并列 | 抽屉 / 播放条入口 | 抽屉 / 播放条入口 |
 
 推荐位 / 排行榜 / 歌单宫格都是 `content.style` 的实例。歌词是 NowPlayingPage 的内部布局，不是独立区域。
 

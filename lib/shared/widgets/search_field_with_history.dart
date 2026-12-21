@@ -4,7 +4,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../core/layout/window_size_class.dart';
 import '../../core/theme/application/theme_providers.dart';
 import '../../core/theme/domain/theme_strings.dart';
 import '../../core/theme/infrastructure/token_resolver.dart';
@@ -145,14 +144,14 @@ class _SearchFieldWithHistoryState
       if (!mounted) {
         return;
       }
-      // The *field's* box, not this widget's: the field sits inside a
-      // `ConstrainedBox` and a `TapRegion`, so the state's own render object is
-      // the outer wrapper and reports the overlay-wide width instead.
       // The field's own box: the state's context is the outer wrapper (inside
-      // `ConstrainedBox` and `TapRegion`), which reports the overlay-wide width.
+      // `ConstrainedBox` and `TapRegion`), which reports the overlay-wide
+      // width. A box with pending layout still has a stale size, so it must
+      // not be measured from a pointer-triggered frame.
       final box = _fieldKey.currentContext?.findRenderObject() as RenderBox?;
-      final width = box?.size.width ?? 0;
-
+      final width = box != null && !box.debugNeedsLayout
+          ? box.size.width.toDouble()
+          : 0.0;
       if (width != _fieldWidth) {
         _fieldWidth = width;
         _refreshPanel();
@@ -198,11 +197,13 @@ class _SearchFieldWithHistoryState
     if (_open) {
       return;
     }
-    // Measure immediately, in case no frame is pending.
+    // Measure immediately, in case no frame is pending. A dirty box must wait
+    // for the next layout; reading its size would assert debugNeedsLayout.
     void measureNow() {
       final box = _fieldKey.currentContext?.findRenderObject() as RenderBox?;
-
-      final width = box?.size.width ?? 0;
+      final width = box != null && !box.debugNeedsLayout
+          ? box.size.width.toDouble()
+          : 0.0;
       if (width > 0) {
         _fieldWidth = width;
       }
@@ -277,7 +278,6 @@ class _SearchFieldWithHistoryState
           tapGroup: _tapGroup,
           onRemove: _removeHistory,
           onClearAll: _clearHistory,
-          onDismiss: _closeOverlay,
         ),
       ),
     );
@@ -516,10 +516,13 @@ class _SearchFieldWithHistoryState
     return found;
   }
 
-  /// Whether [position] is inside the box for [context].
   static bool _contains(BuildContext? context, Offset position) {
     final box = context?.findRenderObject() as RenderBox?;
-    if (box == null || !box.attached || !box.hasSize) {
+    // A hover/pointer event can arrive while the overlay is rebuilding. A box
+    // with pending layout still has a stale size, and `localToGlobal` asserts
+    // `debugNeedsLayout` in debug builds. Wait for the next layout instead of
+    // turning a harmless hover into a red error screen.
+    if (box == null || !box.attached || !box.hasSize || box.debugNeedsLayout) {
       return false;
     }
     // Paint bounds in global coordinates: `globalToLocal` mis-converts for a
@@ -618,7 +621,6 @@ class _HistoryPanel extends StatelessWidget {
     required this.tapGroup,
     required this.onRemove,
     required this.onClearAll,
-    required this.onDismiss,
   });
 
   /// Keyed on the panel's own box, not on this widget: the root is a
@@ -634,24 +636,16 @@ class _HistoryPanel extends StatelessWidget {
   final Object tapGroup;
   final ValueChanged<String> onRemove;
   final Future<void> Function(BuildContext context) onClearAll;
-  final VoidCallback onDismiss;
 
   @override
   Widget build(BuildContext context) {
-    final metrics = WindowSizeClass.of(context);
-    final horizontalInset = metrics.width == WindowWidthClass.expanded
-        ? 0.0
-        : 12.0;
-    // `CompositedTransformFollower` is a `RenderProxyBox`: it lays its child out
-    // with the constraints it was handed and reports no box of its own. The
-    // root overlay hands the theater's children
-    // `BoxConstraints.tight(viewportSize)`, so without a width declared in here
-    // the panel stretched to the whole viewport — 1280x900 under a 360dp field,
-    // i.e. the panel covering the page's bottom-right corner.
-    //
-    // `SizedBox` sets the width; `Align` keeps the panel at the follower's
-    // top-left, because a child that sizes itself is otherwise free to sit
-    // anywhere in the box it was given.
+    // `CompositedTransformFollower` is a `RenderProxyBox`: it lays its child
+    // out with the constraints it was handed and reports no box of its own.
+    // The root overlay gives the theater viewport-sized constraints, so the
+    // panel must declare its own width. It is exactly the measured field
+    // width and has no horizontal padding: the follower is already anchored
+    // to the field's left/bottom edge, so padding would make the left edge
+    // line up while the right edge extended beyond the field.
     return CompositedTransformFollower(
       link: link,
       showWhenUnlinked: false,
@@ -664,19 +658,16 @@ class _HistoryPanel extends StatelessWidget {
         groupId: tapGroup,
         child: Align(
           alignment: Alignment.topLeft,
-          child: Padding(
-            padding: EdgeInsets.symmetric(horizontal: horizontalInset),
-            child: SearchHistoryOverlay(
-              panelKey: panelKey,
-              width: state.width <= 0 ? null : state.width,
-              entries: state.entries,
-              query: state.query,
-              selectedIndex: state.selectedIndex,
-              onHoverIndex: onHoverIndex,
-              onPick: onPick,
-              onRemove: onRemove,
-              onClearAll: onClearAll,
-            ),
+          child: SearchHistoryOverlay(
+            panelKey: panelKey,
+            width: state.width <= 0 ? null : state.width,
+            entries: state.entries,
+            query: state.query,
+            selectedIndex: state.selectedIndex,
+            onHoverIndex: onHoverIndex,
+            onPick: onPick,
+            onRemove: onRemove,
+            onClearAll: onClearAll,
           ),
         ),
       ),

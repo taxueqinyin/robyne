@@ -23,7 +23,7 @@ import 'progress_slider.dart';
 
 const _tracePlayerBar = bool.fromEnvironment('ROBYNE_PLAYER_TRACE');
 
-class PlayerBar extends ConsumerWidget {
+class PlayerBar extends ConsumerStatefulWidget {
   const PlayerBar({
     super.key,
     this.compactHeight = false,
@@ -51,7 +51,74 @@ class PlayerBar extends ConsumerWidget {
   static const double actionSize = 42;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<PlayerBar> createState() => _PlayerBarState();
+}
+
+class _PlayerBarState extends ConsumerState<PlayerBar> {
+  static const double _swipeThreshold = 72;
+  static const double _swipeCancelWindow = 16;
+  static const double _swipeTrackGap = 16;
+  static const double _swipeTrackInset = 48;
+
+  double _swipeDx = 0;
+  bool _isSwiping = false;
+  PlaybackItem? _previousItem;
+  PlaybackItem? _nextItem;
+
+  void _startSwipe(WidgetRef ref, PlayerControllerState? state) {
+    if (state == null) {
+      return;
+    }
+    final controller = ref.read(playerControllerProvider.notifier);
+    _swipeDx = 0;
+    _isSwiping = true;
+    // Freeze the exact targets for this gesture: playback mode (loop/random)
+    // must not resolve a different song between preview and release.
+    _previousItem = controller.resolvePreviousItem(state);
+    _nextItem = controller.resolveNextItem(state);
+    setState(() {});
+  }
+
+  void _updateSwipe(double delta) {
+    if (!_isSwiping) {
+      return;
+    }
+    setState(() => _swipeDx += delta);
+  }
+
+  void _endSwipe(WidgetRef ref, double velocity) {
+    final dx = _swipeDx;
+    final pulledBackToCenter = dx.abs() <= _swipeCancelWindow;
+    final shouldSkipNext =
+        !pulledBackToCenter &&
+        ((velocity < -180 && dx < 0) || dx < -_swipeThreshold);
+    final shouldSkipPrevious =
+        !pulledBackToCenter &&
+        ((velocity > 180 && dx > 0) || dx > _swipeThreshold);
+    if (_isSwiping && (shouldSkipNext || shouldSkipPrevious)) {
+      final controller = ref.read(playerControllerProvider.notifier);
+      if (shouldSkipNext) {
+        final target = _nextItem;
+        if (target != null) {
+          controller.playNextItem(target);
+        }
+      } else {
+        final target = _previousItem;
+        if (target != null) {
+          controller.playPreviousItem(target);
+        }
+      }
+    }
+    _isSwiping = false;
+    _swipeDx = 0;
+    _previousItem = null;
+    _nextItem = null;
+    setState(() {});
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final ref = this.ref;
     final snapshotValue = ref.watch(playerSnapshotsProvider);
     ref.watch(playbackCompletionListenerProvider);
     final snapshot = snapshotValue.value;
@@ -82,11 +149,11 @@ class PlayerBar extends ConsumerWidget {
     }
 
     // Compact *width* hides the desktop-only controls; compact *height*
-    // additionally drops the progress row. They are independent axes: a
-    // landscape phone can be medium-width and compact-height at once.
+    // additionally drops the progress row. These are component-level size
+    // budgets, not a fourth layout form.
     final sizeClass = WindowSizeClass.of(context);
     final isCompactWidth = sizeClass.isCompactWidth;
-    final isCompactHeight = compactHeight || sizeClass.isCompactHeight;
+    final isCompactHeight = widget.compactHeight || sizeClass.isCompactHeight;
     final horizontalPadding = isCompactWidth ? 12.0 : 24.0;
     final tokens = RobyneTheme.of(context).tokens;
     final colors = tokens.color;
@@ -116,91 +183,110 @@ class PlayerBar extends ConsumerWidget {
               ref.read(playerControllerProvider.notifier).resumeOrPlayCurrent()
         : null;
 
-    // Mini bar, straight from `mobile-portrait.png`: artwork, title and
-    // artist, then like / more / play / queue. A 52dp row cannot carry a
-    // progress line *and* five targets, and the design chose the targets; the
-    // same row is also the honest answer for a window too narrow to hold the
-    // desktop controls without crowding them.
-    final miniBar = _PlayerSurface(
-      colors: colors,
-      gradient: comp.gradient,
-      material: tokens.materials.playerBar,
-      tokens: tokens,
-      height: 52,
-      radius: compactRadius,
-      margin: compactMargin,
-      child: Padding(
-        padding: EdgeInsets.symmetric(horizontal: isCompactWidth ? 12 : 16),
-        child: Row(
-          children: <Widget>[
-            Expanded(
-              // The mockup's phone bar carries no previous/next buttons, so
-              // the identity block is the way through to the full transport
-              // on the Now Playing page — the controls are moved, not lost.
-              child: InkWell(
-                key: const Key('player-identity'),
-                borderRadius: BorderRadius.all(
-                  Radius.circular(tokens.radius.sm),
-                ),
-                onTap: item == null
-                    ? null
-                    : (onOpenNowPlaying ??
-                          () => ref
-                              .read(nowPlayingImmersiveProvider.notifier)
-                              .open()),
-                child: Row(
-                  children: <Widget>[
-                    ArtworkView(artworkUrl: item?.artworkUrl, size: 38),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: <Widget>[
-                          Text(
-                            title,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize:
-                                  tokens.typography.resolvedListPrimarySize,
-                              fontWeight: FontWeight.w600,
-                              color: tokens.color.textPrimary,
-                            ),
-                          ),
-                          const SizedBox(height: 2),
-                          Text(
-                            item?.artist?.trim().isNotEmpty == true
-                                ? item!.artist!
-                                : _formatPosition(position, duration),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: tokens.typography.resolvedLabelSize,
-                              color: tokens.color.textMuted,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
+    // Mobile surfaces put progress on the transport itself: a thin ring around
+    // play/pause replaces the desktop scrub row. Swiping the mini bar is the
+    // phone equivalent of the desktop skip buttons.
+    final mobilePlayControl = _MobilePlayControl(
+      icon: playIcon,
+      tooltip: playing
+          ? strings.resolve(ThemeStringKey.playerPause)
+          : strings.resolve(ThemeStringKey.playerPlay),
+      progress: maxPosition <= 0
+          ? 0.0
+          : (currentPosition / maxPosition).clamp(0.0, 1.0).toDouble(),
+      playing: playing,
+      onPressed: playAction,
+    );
+    final miniBarIdentity = Row(
+      children: <Widget>[
+        ArtworkView(artworkUrl: item?.artworkUrl, size: 38),
+        const SizedBox(width: 10),
+        Expanded(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            mainAxisAlignment: MainAxisAlignment.center,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              Text(
+                title,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: tokens.typography.resolvedListPrimarySize,
+                  fontWeight: FontWeight.w600,
+                  color: colors.textPrimary,
                 ),
               ),
+              const SizedBox(height: 2),
+              Text(
+                item?.artist?.trim().isNotEmpty == true
+                    ? item!.artist!
+                    : _formatPosition(position, duration),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: tokens.typography.resolvedLabelSize,
+                  color: colors.textMuted,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+    final miniBar = GestureDetector(
+      key: const Key('mobile-player-swipe'),
+      behavior: HitTestBehavior.translucent,
+      onHorizontalDragStart: (_) => _startSwipe(ref, playerState),
+      onHorizontalDragUpdate: (details) => _updateSwipe(details.delta.dx),
+      onHorizontalDragEnd: (details) =>
+          _endSwipe(ref, details.primaryVelocity ?? 0),
+      onHorizontalDragCancel: () => _endSwipe(ref, 0),
+      child: _PlayerSurface(
+        colors: colors,
+        gradient: comp.gradient,
+        material: tokens.materials.playerBar,
+        tokens: tokens,
+        height: 52,
+        radius: compactRadius,
+        margin: compactMargin,
+        child: ClipRect(
+          child: Padding(
+            padding: EdgeInsets.symmetric(horizontal: isCompactWidth ? 12 : 16),
+            child: Row(
+              children: <Widget>[
+                Expanded(
+                  child: _isSwiping
+                      ? _MobileSwipeTrack(
+                          dx: _swipeDx,
+                          gap: _swipeTrackGap,
+                          inset: _swipeTrackInset,
+                          current: miniBarIdentity,
+                          previous: _previousItem,
+                          next: _nextItem,
+                          tokens: tokens,
+                        )
+                      : InkWell(
+                          key: const Key('player-identity'),
+                          borderRadius: BorderRadius.all(
+                            Radius.circular(tokens.radius.sm),
+                          ),
+                          onTap:
+                              widget.onOpenNowPlaying ??
+                              () => ref
+                                  .read(nowPlayingImmersiveProvider.notifier)
+                                  .open(),
+                          child: miniBarIdentity,
+                        ),
+                ),
+                const SizedBox(width: 4),
+                _LikeButton(item: item, colors: colors),
+                _MoreMenu(item: item, colors: colors),
+                mobilePlayControl,
+                _QueueToggle(count: queueLength, colors: colors),
+              ],
             ),
-            const SizedBox(width: 4),
-            _LikeButton(item: item, colors: colors),
-            _MoreMenu(item: item, colors: colors),
-            _PlayerAction(
-              icon: playIcon,
-              tooltip: playing
-                  ? strings.resolve(ThemeStringKey.playerPause)
-                  : strings.resolve(ThemeStringKey.playerPlay),
-              color: playing ? colors.brandBase : colors.textPrimary,
-              onPressed: playAction,
-            ),
-            _QueueToggle(count: queueLength, colors: colors),
-          ],
+          ),
         ),
       ),
     );
@@ -298,12 +384,11 @@ class PlayerBar extends ConsumerWidget {
                     error: error,
                     colors: colors,
                     radius: tokens.radius.sm,
-                    onTap: item == null
-                        ? null
-                        : (onOpenNowPlaying ??
-                              () => ref
-                                  .read(nowPlayingImmersiveProvider.notifier)
-                                  .open()),
+                    onTap:
+                        widget.onOpenNowPlaying ??
+                        () => ref
+                            .read(nowPlayingImmersiveProvider.notifier)
+                            .open(),
                   ),
                 ),
                 _LikeButton(item: item, colors: colors),
@@ -674,6 +759,59 @@ class _PlayerAction extends StatelessWidget {
   }
 }
 
+/// The mobile transport's play/pause control with a compact progress ring.
+class _MobilePlayControl extends StatelessWidget {
+  const _MobilePlayControl({
+    required this.icon,
+    required this.tooltip,
+    required this.progress,
+    required this.playing,
+    required this.onPressed,
+  });
+
+  final IconData icon;
+  final String tooltip;
+  final double progress;
+  final bool playing;
+  final VoidCallback? onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = RobyneTheme.of(context).tokens.color;
+    return SizedBox(
+      key: const Key('mobile-player-progress-play'),
+      width: 36,
+      height: PlayerBar.actionSize,
+      child: Stack(
+        alignment: Alignment.center,
+        children: <Widget>[
+          SizedBox(
+            width: 28,
+            height: 28,
+            child: CircularProgressIndicator(
+              value: progress,
+              strokeWidth: 1.6,
+              backgroundColor: colors.borderDefault,
+              color: playing ? colors.brandBase : colors.accentBase,
+            ),
+          ),
+          IconButton(
+            tooltip: tooltip,
+            padding: EdgeInsets.zero,
+            constraints: const BoxConstraints.tightFor(width: 28, height: 28),
+            iconSize: 18,
+            onPressed: onPressed,
+            icon: Icon(
+              icon,
+              color: playing ? colors.brandBase : colors.textPrimary,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 /// The like toggle (design spec §6.2: `PlayerBarActions.like`).
 ///
 /// Optimistic: the icon flips to a filled brand-coloured heart immediately
@@ -784,8 +922,7 @@ class _QueueToggle extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final override = ref.watch(queuePanelVisibleProvider);
     final strings = ref.watch(activeThemeStringsProvider);
-    final isDesktop =
-        WindowSizeClass.of(context).width == WindowWidthClass.expanded;
+    final isDesktop = RobyneLayoutForms.of(context).isDesktop;
     final docked = override ?? isDesktop;
     final label = count > 999 ? '999+' : '$count';
     return SizedBox(
@@ -1037,7 +1174,13 @@ class _VolumeSliderState extends State<_VolumeSlider> {
         final anchor = _anchorKey.currentContext;
         final anchorBox = anchor?.findRenderObject() as RenderBox?;
         final overlayBox = Overlay.of(context).context.findRenderObject();
-        if (anchorBox == null || overlayBox is! RenderBox) {
+        // Hover can dirty the anchor before its new layout is flushed. Reading
+        // `localToGlobal` on that box asserts `debugNeedsLayout`; render the
+        // popover on the next frame instead of showing a red error screen.
+        if (anchorBox == null ||
+            anchorBox.debugNeedsLayout ||
+            overlayBox is! RenderBox ||
+            overlayBox.debugNeedsLayout) {
           return const SizedBox.shrink();
         }
         final anchorTopLeft = anchorBox.localToGlobal(
@@ -1239,6 +1382,120 @@ class _VolumePanel extends StatelessWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+/// Replaces the identity row while a swipe is in progress. Current, previous
+/// and next are one continuous strip: a fixed gap separates each card, and the
+/// whole strip follows the finger so pulling back restores the current card.
+class _MobileSwipeTrack extends StatelessWidget {
+  const _MobileSwipeTrack({
+    required this.dx,
+    required this.gap,
+    required this.inset,
+    required this.current,
+    required this.previous,
+    required this.next,
+    required this.tokens,
+  });
+
+  final double dx;
+  final double gap;
+  final double inset;
+  final Widget current;
+  final PlaybackItem? previous;
+  final PlaybackItem? next;
+  final ThemeTokens tokens;
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final cardWidth = constraints.maxWidth - inset;
+        final stride = cardWidth + gap;
+        // Align the middle (current) card with the identity slot at dx = 0.
+        // A left drag then reveals `next` on the right; a right drag reveals
+        // `previous` on the left. Pulling back to dx = 0 cancels the preview.
+        return ClipRect(
+          child: Transform.translate(
+            offset: Offset(dx - stride, 0),
+            child: OverflowBox(
+              maxWidth: stride * 3,
+              minWidth: stride * 3,
+              alignment: Alignment.centerLeft,
+              child: Row(
+                children: <Widget>[
+                  SizedBox(
+                    key: const Key('mobile-player-track-previous'),
+                    width: cardWidth,
+                    child: _MobileSwipeIdentity(item: previous, tokens: tokens),
+                  ),
+                  SizedBox(width: gap),
+                  SizedBox(
+                    key: const Key('mobile-player-track-current'),
+                    width: cardWidth,
+                    child: current,
+                  ),
+                  SizedBox(width: gap),
+                  SizedBox(
+                    key: const Key('mobile-player-track-next'),
+                    width: cardWidth,
+                    child: _MobileSwipeIdentity(item: next, tokens: tokens),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _MobileSwipeIdentity extends StatelessWidget {
+  const _MobileSwipeIdentity({required this.item, required this.tokens});
+
+  final PlaybackItem? item;
+  final ThemeTokens tokens;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = tokens.color;
+    return Row(
+      children: <Widget>[
+        ArtworkView(artworkUrl: item?.artworkUrl, size: 38),
+        const SizedBox(width: 10),
+        Expanded(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            mainAxisAlignment: MainAxisAlignment.center,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              Text(
+                item?.title ?? '',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: tokens.typography.resolvedListPrimarySize,
+                  fontWeight: FontWeight.w600,
+                  color: colors.textPrimary,
+                ),
+              ),
+              const SizedBox(height: 2),
+              Text(
+                item?.artist?.trim().isNotEmpty == true ? item!.artist! : '',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: tokens.typography.resolvedLabelSize,
+                  color: colors.textMuted,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
     );
   }
 }

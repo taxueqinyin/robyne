@@ -103,8 +103,17 @@ flutter build apk --release       # build/app/outputs/flutter-apk/app-release.ap
 flutter build macos --release     # build/macos/Build/Products/Release/
 ```
 
-Windows 的产物是一个目录（exe + DLL + `data/`），必须整个目录才能运行，
-所以发布时打包成 zip。
+Windows 的产物是一个目录（exe + DLL + `data/`），必须整个目录才能运行。发布时
+它既会打成 zip（绿色版），也会做成安装包：
+
+```powershell
+./tool/build_windows_installer.ps1   # build/windows/installer/Robyne-Setup-<version>.exe
+```
+
+构建安装包需要 Inno Setup 6：`winget install --id JRSoftware.InnoSetup -e`。
+安装包双击即可装好，默认装到 `%LOCALAPPDATA%\Programs\Robyne`（不需要管理员），
+创建开始菜单快捷方式并在「设置 → 应用」里登记卸载项；歌单、插件等数据在
+`%APPDATA%\com.robyne\robyne`，卸载不会删除。
 
 打 tag 会自动构建 Windows、Android 和 macOS 并发布到 GitHub Releases：
 

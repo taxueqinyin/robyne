@@ -36,8 +36,9 @@ OUT = ROOT / "docs" / "design" / "mockups" / "index.html"
 GROUPS: list[tuple[str, str]] = [
     ("desktop", "桌面"),
     ("phone", "手机"),
-    ("responsive", "响应式 · 五个断点"),
+    ("responsive", "响应式 · 三种形态的代表视口"),
 ]
+
 
 # The tokens the overlay and the chrome read. Kept as an explicit whitelist:
 # a spec page should show the tokens a designer can act on, not every value.
@@ -107,25 +108,26 @@ def board_label(name: str) -> str:
         "portrait-library": "竖屏 · 内容库",
         "portrait-search": "竖屏 · 搜索",
         "portrait-mine": "竖屏 · 我的",
+        "landscape-discover": "平板形态 · 发现",
     }
-    for prefix in ("desktop-", "phone-", "mobile-"):
+    form_labels = {
+        "desktop-": "桌面",
+        "phone-": "手机",
+        "mobile-": "手机",
+        "tablet-": "平板形态",
+    }
+    for prefix, form in form_labels.items():
         if name.startswith(prefix):
             rest = name[len(prefix):]
             if rest in known:
-                return f"{GROUP_LABELS[prefix]} · {known[rest]}"
+                return f"{form} · {known[rest]}"
             # responsive boards: desktop-1360x900-library
             m = re.match(r"(\d+x\d+)-(.+)", rest)
             if m:
-                return f"{m.group(1)} · {known.get(m.group(2), m.group(2))}"
-            return f"{GROUP_LABELS[prefix]} · {rest}"
+                return f"{form} {m.group(1)} · {known.get(m.group(2), m.group(2))}"
+            return f"{form} · {rest}"
     return name
 
-
-GROUP_LABELS = {
-    "desktop-": "桌面",
-    "phone-": "手机",
-    "mobile-": "手机",
-}
 
 TAB_LABELS = {
     "discover": "发现",
@@ -199,11 +201,15 @@ def main() -> None:
         name = png.stem
         plan_file = BOARDS / f"{name}.plan.json"
         plan = json.loads(plan_file.read_text(encoding="utf-8")) if plan_file.exists() else {}
-        group = next((g for prefix, g in GROUPS if name.startswith(prefix)), "responsive")
-        if name.startswith("phone-") or name.startswith("mobile-"):
-            group = "phone"
+        # Responsive grid boards carry a viewport or tablet prefix. General
+        # desktop one-off boards stay in their own section; everything else
+        # belongs to the mobile group.
+        if re.search(r"-\d+x\d+-", name) or name.startswith("tablet-"):
+            group = "responsive"
         elif name.startswith("desktop-"):
             group = "desktop"
+        else:
+            group = "phone"
 
         # The PNG records its own pixel size; dpr is 1 in the board tests.
         from struct import unpack

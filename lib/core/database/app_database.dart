@@ -230,25 +230,51 @@ class AppDatabase extends _$AppDatabase {
   MigrationStrategy get migration => MigrationStrategy(
     onCreate: (m) => m.createAll(),
     onUpgrade: (m, from, to) async {
-      // v2 added favourite online collections. Existing databases already have
-      // every other table, so only the new one needs creating.
-      if (from < 2) {
+      // Every step checks the real schema before touching it instead of
+      // trusting [from]. Drift stores our version in `PRAGMA user_version`,
+      // and a build that only knows an older schemaVersion rewrites that
+      // pragma back down as soon as it opens the file. SQLite keeps the
+      // columns and tables the newer build already added, so the file can
+      // claim v3 while its tables are already v4. Trusting [from] then
+      // re-runs `ADD COLUMN` on a column that exists, the migration throws,
+      // and the app opens on an empty library, plugin list and settings.
+      // Inspecting what is actually there makes the upgrade self-healing.
+      // v2 added favourite online collections.
+      if (from < 2 && !await _hasTable('favorite_collections')) {
         await m.createTable(favoriteCollections);
       }
-      // v3 added the plugin page's manual row order. Every existing row keeps
-      // the default, which means "install order" — a user's list is not
+      // v3 added the plugin page's manual row order. Every pre-existing row
+      // keeps the default, which means "install order" — a user's list is not
       // silently reshuffled by upgrading.
-      if (from < 3) {
+      if (from < 3 &&
+          !await _hasColumn('plugin_definition_rows', 'sort_index')) {
         await m.addColumn(pluginDefinitionRows, pluginDefinitionRows.sortIndex);
       }
       // v4 adds editable playlist metadata. Existing rows keep the defaults
       // and the generated first-track cover until the user edits them.
       if (from < 4) {
-        await m.addColumn(playlists, playlists.description);
-        await m.addColumn(playlists, playlists.coverUrl);
+        if (!await _hasColumn('playlists', 'description')) {
+          await m.addColumn(playlists, playlists.description);
+        }
+        if (!await _hasColumn('playlists', 'cover_url')) {
+          await m.addColumn(playlists, playlists.coverUrl);
+        }
       }
     },
   );
+
+  Future<bool> _hasTable(String table) async {
+    final rows = await customSelect(
+      "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?",
+      variables: <Variable<Object>>[Variable<String>(table)],
+    ).get();
+    return rows.isNotEmpty;
+  }
+
+  Future<bool> _hasColumn(String table, String column) async {
+    final rows = await customSelect('PRAGMA table_info("$table")').get();
+    return rows.any((row) => row.read<String>('name') == column);
+  }
 }
 
 LazyDatabase _openConnection(LocalFileStore fileStore) {

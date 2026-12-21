@@ -35,7 +35,12 @@ import 'collection_actions.dart';
 /// side where the content column is wide enough, stacked and sharing one
 /// scroll view otherwise.
 class DiscoverPage extends ConsumerWidget {
-  const DiscoverPage({super.key});
+  const DiscoverPage({super.key, this.onBack});
+
+  /// Supplied by the mobile page stack so a drilled-in collection has an
+  /// explicit way back to its shelf. The desktop composition has no use for
+  /// it and keeps its own history arrows.
+  final VoidCallback? onBack;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -50,7 +55,7 @@ class DiscoverPage extends ConsumerWidget {
     final colors = tokens.color;
     final metrics = ref.watch(activeThemeContentMetricsProvider);
     final sizeClass = WindowSizeClass.of(context);
-    final compactWidth = sizeClass.width != WindowWidthClass.expanded;
+    final compactWidth = RobyneLayoutForms.fromSizeClass(sizeClass).isMobile;
     final compactHeight = sizeClass.isCompactHeight;
     final signature = discoverPluginSignature(enabledPlugins);
 
@@ -105,6 +110,7 @@ class DiscoverPage extends ConsumerWidget {
           Expanded(
             child: detail
                 ? _DetailPanel(
+                    onBack: onBack,
                     state: state,
                     strings: strings,
                     onRetry: () => unawaited(controller.reloadDetail()),
@@ -909,6 +915,7 @@ class _InlineError extends ConsumerWidget {
 
 class _DetailPanel extends ConsumerWidget {
   const _DetailPanel({
+    this.onBack,
     required this.state,
     required this.strings,
     required this.onRetry,
@@ -917,6 +924,7 @@ class _DetailPanel extends ConsumerWidget {
     required this.onDownload,
   });
 
+  final VoidCallback? onBack;
   final DiscoverState state;
   final ThemeStrings strings;
   final VoidCallback onRetry;
@@ -996,6 +1004,13 @@ class _DetailPanel extends ConsumerWidget {
         children: <Widget>[
           Row(
             children: <Widget>[
+              if (onBack != null)
+                IconButton(
+                  key: const Key('discover-detail-back'),
+                  tooltip: strings.resolve(ThemeStringKey.playerBack),
+                  icon: const Icon(Icons.arrow_back),
+                  onPressed: onBack,
+                ),
               if (collection != null) ...<Widget>[
                 ClipRRect(
                   borderRadius: BorderRadius.circular(tokens.radius.sm),

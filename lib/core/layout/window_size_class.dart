@@ -33,6 +33,52 @@ enum WindowHeightClass {
   expanded,
 }
 
+/// The app's three supported shell compositions.
+///
+/// [desktop] owns the full labelled rail and the legacy tab stack.
+/// [phonePortrait] owns the two-tab mobile composition with a bottom bar.
+/// [tablet] is the *same* mobile composition with its two tabs moved to the
+/// left edge: landscape phones, wide folds and tablets are not a fourth
+/// design. Every shell decision reads this one value instead of re-deriving
+/// a form from width, height or a rail width.
+enum RobyneLayoutForm {
+  desktop,
+  phonePortrait,
+  tablet;
+
+  bool get isDesktop => this == RobyneLayoutForm.desktop;
+
+  /// Both mobile compositions use the same pages and the same two tabs.
+  bool get isMobile => !isDesktop;
+
+  /// True when the two tabs belong at the bottom edge.
+  bool get hasBottomTabs => this == RobyneLayoutForm.phonePortrait;
+
+  /// True when the two tabs belong at the left edge.
+  bool get hasLeftTabs => this == RobyneLayoutForm.tablet;
+}
+
+/// Resolves the one layout form for a viewport.
+abstract final class RobyneLayoutForms {
+  static RobyneLayoutForm fromSize(Size size) =>
+      fromSizeClass(WindowSizeClass.fromSize(size));
+
+  static RobyneLayoutForm of(BuildContext context) =>
+      fromSizeClass(WindowSizeClass.of(context));
+
+  static RobyneLayoutForm fromSizeClass(WindowSizeClass sizeClass) {
+    if (sizeClass.width == WindowWidthClass.expanded &&
+        !sizeClass.isCompactHeight) {
+      return RobyneLayoutForm.desktop;
+    }
+    if (sizeClass.width == WindowWidthClass.compact &&
+        !sizeClass.isCompactHeight) {
+      return RobyneLayoutForm.phonePortrait;
+    }
+    return RobyneLayoutForm.tablet;
+  }
+}
+
 /// The resolved size class of the nearest usable viewport.
 ///
 /// Read it instead of comparing `MediaQuery.sizeOf(context).width` against a

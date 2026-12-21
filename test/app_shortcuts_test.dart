@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -20,6 +21,15 @@ import 'package:robyne/features/settings/domain/shortcut_binding.dart';
 import 'package:robyne/features/settings/domain/shortcut_settings.dart';
 import 'package:robyne/features/settings/domain/user_settings.dart';
 
+/// These shortcuts describe the desktop shell. Declare that viewport so the
+/// three-form resolver does not mount the tablet composition by default.
+Future<void> _pumpDesktopApp(WidgetTester tester, Widget child) async {
+  tester.view.physicalSize =
+      const Size(1280, 900) * tester.view.devicePixelRatio;
+  addTearDown(tester.view.resetPhysicalSize);
+  await tester.pumpWidget(child);
+}
+
 void main() {
   testWidgets('app shell dispatches default playback and lyric shortcuts', (
     tester,
@@ -37,7 +47,8 @@ void main() {
         volume: 40,
       ),
     );
-    await tester.pumpWidget(
+    await _pumpDesktopApp(
+      tester,
       ProviderScope(
         overrides: [
           audioPlayerServiceProvider.overrideWithValue(_FakeAudio()),
@@ -83,7 +94,8 @@ void main() {
     tester,
   ) async {
     late _SeededSettingsController settingsController;
-    await tester.pumpWidget(
+    await _pumpDesktopApp(
+      tester,
       ProviderScope(
         overrides: [
           audioPlayerServiceProvider.overrideWithValue(_FakeAudio()),

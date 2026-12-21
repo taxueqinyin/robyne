@@ -197,6 +197,28 @@ class RobyneArrangement {
     ],
   );
 
+  /// The tablet composition is the mobile arrangement with only the nav bar
+  /// moved to the left edge. All other regions and page content are identical.
+  static const RobyneArrangement tablet = RobyneArrangement(
+    formFactor: RobyneFormFactor.mobile,
+    placements: <RobyneRegionPlacement>[
+      RobyneRegionPlacement(
+        region: RobyneRegion.content,
+        slot: RobyneSlot.center,
+      ),
+      RobyneRegionPlacement(
+        region: RobyneRegion.playerBar,
+        slot: RobyneSlot.bottom,
+        size: 0.12,
+      ),
+      RobyneRegionPlacement(
+        region: RobyneRegion.navBar,
+        slot: RobyneSlot.left,
+        size: 0.09,
+      ),
+    ],
+  );
+
   /// The official arrangement for [formFactor].
   static RobyneArrangement official(RobyneFormFactor formFactor) {
     return switch (formFactor) {

@@ -127,9 +127,21 @@ jobs:
       - name: Build
         run: flutter build windows --release
 
+      # Inno Setup compiles windows\installer\robyne.iss into the one-click
+      # installer. It is a build tool, not part of the app, so it is installed
+      # here instead of being vendored. Chocolatey installs it machine-wide,
+      # which is the first place tool/build_windows_installer.ps1 looks.
+      - name: Install Inno Setup
+        run: choco install innosetup --yes --no-progress
+
+      - name: Build the installer
+        shell: pwsh
+        run: ./tool/build_windows_installer.ps1 -SkipFlutterBuild
+
       # The build output is a directory: the .exe, its DLLs and the `data`
       # folder. It only runs as a directory, so the release artifact is a
-      # zip of the directory rather than the bare .exe.
+      # zip of the directory rather than the bare .exe. The installer is the
+      # same directory wrapped in a wizard and published alongside it.
       - name: Package
         shell: pwsh
         run: |
@@ -141,8 +153,9 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: robyne-windows
-          path: robyne-windows-x64-*.zip
-
+          path: |
+            robyne-windows-x64-*.zip
+            build/windows/installer/Robyne-Setup-*.exe
   macos:
     name: macOS (unsigned)
     runs-on: macos-latest
@@ -225,6 +238,7 @@ jobs:
           files: |
             artifacts/**/*.apk
             artifacts/**/*.zip
+            artifacts/**/*.exe
           generate_release_notes: true
           # Fail loudly rather than publish an empty release. A tag with no
           # builds looks like a successful release until someone tries to
@@ -260,10 +274,18 @@ jobs:
           warning=$(cat <<'NOTES'
           ## 下载说明 / Download notes
 
-          - `robyne-windows-x64-*.zip`：Windows 版，解压后整个目录一起运行。
+          - `Robyne-Setup-*.exe`：Windows 一键安装包。双击 → 下一步 → 安装，
+            自动创建开始菜单快捷方式，并在「设置 → 应用」里登记卸载项。
+          - `robyne-windows-x64-*.zip`：Windows 绿色版，解压后整个目录一起运行。
           - `app-release.apk`：Android 版，用发布密钥签名。
           - `robyne-macos-unsigned-*.zip`：**未经测试、未签名、未公证**，务必先看下方说明。
 
+          ### Windows 提示 / Windows note
+
+          Windows 安装包与程序本体**都没有代码签名**：首次运行时 SmartScreen 会弹出
+          「Windows 已保护你的电脑」，点「更多信息 → 仍要运行」即可。安装不需要管理员
+          权限，装到 `%LOCALAPPDATA%\Programs\Robyne`；歌单、插件、主题和缓存都在
+          `%APPDATA%\com.robyne\robyne`，卸载程序不会删除它们。
           ### macOS 版本免责声明 / macOS artifact disclaimer
 
           这个 macOS 构建**从未在真实的 Mac 上运行过**，CI 只证明它能够编译通过：

@@ -160,6 +160,10 @@ void main() {
       );
       expect(package.strings.resolve(ThemeStringKey.navAboutClose), '关闭');
       expect(package.strings.resolve(ThemeStringKey.queueTitle), '当前播放');
+      expect(
+        package.strings.resolve(ThemeStringKey.queueModeCount),
+        '{mode}({count})',
+      );
       expect(package.strings.resolve(ThemeStringKey.playerVolume), '音量');
       expect(
         package.strings.resolve(ThemeStringKey.playerCapsuleEnter),
@@ -202,6 +206,13 @@ void main() {
         ThemeStringKey.navSettings,
         ThemeStringKey.navSectionPlaylists,
         ThemeStringKey.tabDiscover,
+        ThemeStringKey.tabHome,
+        ThemeStringKey.mobileHomeTitle,
+        ThemeStringKey.mobileMyPlaylists,
+        ThemeStringKey.mobileRecommendedPlaylists,
+        ThemeStringKey.mobileRankings,
+        ThemeStringKey.mobileHistory,
+        ThemeStringKey.mobileLocalMusic,
         ThemeStringKey.tabLibrary,
         ThemeStringKey.tabSearch,
         ThemeStringKey.tabMine,

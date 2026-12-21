@@ -545,6 +545,442 @@ void main() {
     expect(find.text('03:00'), findsOneWidget);
     expect(find.text('00:55 / 03:01'), findsNothing);
   });
+
+  testWidgets('the mobile play control has a progress ring and swipe skips', (
+    tester,
+  ) async {
+    _setViewport(tester, const Size(400, 800));
+    final audio = _FakeAudioPlayerService(
+      const PlayerSnapshot(
+        currentSource: MediaSource(url: 'https://example.com/a.mp3'),
+        duration: Duration(minutes: 3),
+        position: Duration(seconds: 45),
+      ),
+    );
+    final items = <PlaybackItem>[
+      for (var i = 0; i < 3; i += 1)
+        PlaybackItem.plugin(
+          platform: 'Test',
+          musicId: '$i',
+          title: 'Track $i',
+          raw: <String, Object?>{'id': '$i'},
+        ),
+    ];
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          audioPlayerServiceProvider.overrideWithValue(audio),
+          playerControllerProvider.overrideWith(
+            () => _CountingPlayerController(
+              PlayerControllerState(queue: items, currentItem: items.first),
+            ),
+          ),
+        ],
+        child: const MaterialApp(home: Scaffold(body: PlayerBar())),
+      ),
+    );
+    await tester.pump();
+
+    final playControl = find.byKey(const Key('mobile-player-progress-play'));
+    expect(playControl, findsOneWidget);
+    final playControlSize = tester.getSize(playControl);
+    expect(playControlSize.width, lessThanOrEqualTo(36));
+    final ring = tester.widget<CircularProgressIndicator>(
+      find.descendant(
+        of: playControl,
+        matching: find.byType(CircularProgressIndicator),
+      ),
+    );
+    expect(ring.value, closeTo(0.25, 0.01));
+    expect(ring.strokeWidth, lessThanOrEqualTo(2));
+    final playIconButton = find.descendant(
+      of: playControl,
+      matching: find.widgetWithIcon(IconButton, Icons.play_arrow),
+    );
+    expect(tester.widget<IconButton>(playIconButton).iconSize, 18);
+
+    final container = ProviderScope.containerOf(tester.element(playControl));
+    final controller =
+        container.read(playerControllerProvider.notifier)
+            as _CountingPlayerController;
+    final swipe = find.byKey(const Key('mobile-player-swipe'));
+    await tester.drag(swipe, const Offset(-120, 0));
+    await tester.pump();
+    expect(controller.nextCount, 1);
+    await tester.drag(swipe, const Offset(120, 0));
+    await tester.pump();
+    expect(controller.previousCount, 1);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('mobile swipe previews adjacent tracks and can be pulled back', (
+    tester,
+  ) async {
+    _setViewport(tester, const Size(400, 800));
+    final audio = _FakeAudioPlayerService(
+      const PlayerSnapshot(
+        currentSource: MediaSource(url: 'https://example.com/a.mp3'),
+        duration: Duration(minutes: 3),
+        position: Duration(seconds: 45),
+      ),
+    );
+    final items = <PlaybackItem>[
+      for (var i = 0; i < 3; i += 1)
+        PlaybackItem.plugin(
+          platform: 'Test',
+          musicId: '$i',
+          title: 'Track $i',
+          raw: <String, Object?>{'id': '$i'},
+        ),
+    ];
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          audioPlayerServiceProvider.overrideWithValue(audio),
+          playerControllerProvider.overrideWith(
+            () => _CountingPlayerController(
+              PlayerControllerState(queue: items, currentItem: items[1]),
+            ),
+          ),
+        ],
+        child: const MaterialApp(home: Scaffold(body: PlayerBar())),
+      ),
+    );
+    await tester.pump();
+
+    final swipe = find.byKey(const Key('mobile-player-swipe'));
+    final swipeRect = tester.getRect(swipe);
+    final gesture = await tester.createGesture(kind: PointerDeviceKind.touch);
+    await gesture.down(tester.getCenter(swipe));
+    await tester.pump();
+    await gesture.moveBy(const Offset(-40, 0));
+    await tester.pump();
+    await gesture.moveBy(const Offset(-40, 0));
+    await tester.pump();
+
+    final current = find.byKey(const Key('mobile-player-track-current'));
+    final next = find.byKey(const Key('mobile-player-track-next'));
+    final previous = find.byKey(const Key('mobile-player-track-previous'));
+    expect(current, findsOneWidget);
+    expect(next, findsOneWidget);
+    expect(previous, findsOneWidget);
+    expect(
+      find.descendant(of: next, matching: find.text('Track 2')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: previous, matching: find.text('Track 0')),
+      findsOneWidget,
+    );
+    final currentRect = tester.getRect(current);
+    final nextRect = tester.getRect(next);
+    final previousRect = tester.getRect(previous);
+    expect(nextRect.left - currentRect.right, greaterThanOrEqualTo(16));
+    expect(currentRect.left - previousRect.right, greaterThanOrEqualTo(16));
+    expect(currentRect.right, greaterThan(swipeRect.left));
+    expect(nextRect.left, lessThan(swipeRect.right));
+
+    await gesture.moveBy(const Offset(80, 0));
+    await tester.pump();
+    await gesture.up();
+    await tester.pump();
+    final controller =
+        ProviderScope.containerOf(
+              tester.element(swipe),
+            ).read(playerControllerProvider.notifier)
+            as _CountingPlayerController;
+    expect(controller.nextCount, 0);
+    expect(controller.previousCount, 0);
+    expect(find.byKey(const Key('mobile-player-track-next')), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('mobile swipe keeps the current track centred at drag start', (
+    tester,
+  ) async {
+    _setViewport(tester, const Size(400, 800));
+    final audio = _FakeAudioPlayerService(
+      const PlayerSnapshot(
+        currentSource: MediaSource(url: 'https://example.com/a.mp3'),
+      ),
+    );
+    final items = <PlaybackItem>[
+      for (var i = 0; i < 3; i += 1)
+        PlaybackItem.plugin(
+          platform: 'Test',
+          musicId: '$i',
+          title: 'Track $i',
+          raw: <String, Object?>{'id': '$i'},
+        ),
+    ];
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          audioPlayerServiceProvider.overrideWithValue(audio),
+          playerControllerProvider.overrideWith(
+            () => _CountingPlayerController(
+              PlayerControllerState(queue: items, currentItem: items[1]),
+            ),
+          ),
+        ],
+        child: const MaterialApp(home: Scaffold(body: PlayerBar())),
+      ),
+    );
+    await tester.pump();
+
+    final swipe = find.byKey(const Key('mobile-player-swipe'));
+    final gesture = await tester.createGesture(kind: PointerDeviceKind.touch);
+    await gesture.down(tester.getCenter(swipe));
+    await tester.pump();
+    await gesture.moveBy(const Offset(-20, 0));
+    await tester.pump();
+
+    final current = find.byKey(const Key('mobile-player-track-current'));
+    final previous = find.byKey(const Key('mobile-player-track-previous'));
+    final next = find.byKey(const Key('mobile-player-track-next'));
+    expect(
+      find.descendant(of: current, matching: find.text('Track 1')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: previous, matching: find.text('Track 0')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: next, matching: find.text('Track 2')),
+      findsOneWidget,
+    );
+    final currentRect = tester.getRect(current);
+    final previousRect = tester.getRect(previous);
+    final nextRect = tester.getRect(next);
+    expect(
+      currentRect.left,
+      greaterThan(previousRect.right),
+      reason: 'the previous card must be outside the visible identity slot',
+    );
+    expect(
+      nextRect.left,
+      greaterThan(currentRect.right),
+      reason: 'the next card must be outside the visible identity slot',
+    );
+    final swipeRect = tester.getRect(swipe);
+    expect(currentRect.left, lessThan(swipeRect.left + 40));
+    expect(currentRect.right, lessThanOrEqualTo(swipeRect.right));
+
+    await gesture.up();
+    await tester.pump();
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('mobile swipe preview matches the committed skip direction', (
+    tester,
+  ) async {
+    _setViewport(tester, const Size(400, 800));
+    final audio = _FakeAudioPlayerService(
+      const PlayerSnapshot(
+        currentSource: MediaSource(url: 'https://example.com/a.mp3'),
+      ),
+    );
+    final items = <PlaybackItem>[
+      for (var i = 0; i < 3; i += 1)
+        PlaybackItem.plugin(
+          platform: 'Test',
+          musicId: '$i',
+          title: 'Track $i',
+          raw: <String, Object?>{'id': '$i'},
+        ),
+    ];
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          audioPlayerServiceProvider.overrideWithValue(audio),
+          playerControllerProvider.overrideWith(
+            () => _CountingPlayerController(
+              PlayerControllerState(queue: items, currentItem: items[1]),
+            ),
+          ),
+        ],
+        child: const MaterialApp(home: Scaffold(body: PlayerBar())),
+      ),
+    );
+    await tester.pump();
+    final swipe = find.byKey(const Key('mobile-player-swipe'));
+    final controller =
+        ProviderScope.containerOf(
+              tester.element(swipe),
+            ).read(playerControllerProvider.notifier)
+            as _CountingPlayerController;
+
+    await tester.drag(swipe, const Offset(-120, 0));
+    await tester.pump();
+    expect(controller.nextItems, <String>['Track 2']);
+    expect(controller.previousItems, isEmpty);
+    expect(
+      find.descendant(of: swipe, matching: find.text('Track 1')),
+      findsOneWidget,
+    );
+
+    await tester.drag(swipe, const Offset(120, 0));
+    await tester.pump();
+    expect(controller.previousItems, <String>['Track 0']);
+    expect(controller.nextItems, <String>['Track 2']);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('mobile swipe shows the real next target outside sequence mode', (
+    tester,
+  ) async {
+    _setViewport(tester, const Size(400, 800));
+    final audio = _FakeAudioPlayerService(
+      const PlayerSnapshot(
+        currentSource: MediaSource(url: 'https://example.com/a.mp3'),
+      ),
+    );
+    final items = <PlaybackItem>[
+      for (var i = 0; i < 3; i += 1)
+        PlaybackItem.plugin(
+          platform: 'Test',
+          musicId: '$i',
+          title: 'Track $i',
+          raw: <String, Object?>{'id': '$i'},
+        ),
+    ];
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          audioPlayerServiceProvider.overrideWithValue(audio),
+          playerControllerProvider.overrideWith(
+            () => _CountingPlayerController(
+              PlayerControllerState(
+                queue: items,
+                currentItem: items[2],
+                playbackMode: PlaybackMode.allLoop,
+              ),
+            ),
+          ),
+        ],
+        child: const MaterialApp(home: Scaffold(body: PlayerBar())),
+      ),
+    );
+    await tester.pump();
+    final swipe = find.byKey(const Key('mobile-player-swipe'));
+    final controller =
+        ProviderScope.containerOf(
+              tester.element(swipe),
+            ).read(playerControllerProvider.notifier)
+            as _CountingPlayerController;
+
+    final gesture = await tester.createGesture(kind: PointerDeviceKind.touch);
+    await gesture.down(tester.getCenter(swipe));
+    await tester.pump();
+    await gesture.moveBy(
+      const Offset(-40, 0),
+      timeStamp: const Duration(milliseconds: 16),
+    );
+    await tester.pump(const Duration(milliseconds: 16));
+    await gesture.moveBy(
+      const Offset(-40, 0),
+      timeStamp: const Duration(milliseconds: 32),
+    );
+    await tester.pump(const Duration(milliseconds: 16));
+    expect(
+      find.descendant(
+        of: find.byKey(const Key('mobile-player-track-next')),
+        matching: find.text('Track 0'),
+      ),
+      findsOneWidget,
+      reason: 'all-loop wraps from Track 2 back to Track 0',
+    );
+    await gesture.up(timeStamp: const Duration(milliseconds: 48));
+    await tester.pump();
+    expect(controller.nextItems, <String>['Track 0']);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('mobile swipe keeps fast flings and Directionality', (
+    tester,
+  ) async {
+    _setViewport(tester, const Size(400, 800));
+    final audio = _FakeAudioPlayerService(
+      const PlayerSnapshot(
+        currentSource: MediaSource(url: 'https://example.com/a.mp3'),
+      ),
+    );
+    final items = <PlaybackItem>[
+      for (var i = 0; i < 3; i += 1)
+        PlaybackItem.plugin(
+          platform: 'Test',
+          musicId: '$i',
+          title: 'Track $i',
+          raw: <String, Object?>{'id': '$i'},
+        ),
+    ];
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          audioPlayerServiceProvider.overrideWithValue(audio),
+          playerControllerProvider.overrideWith(
+            () => _CountingPlayerController(
+              PlayerControllerState(queue: items, currentItem: items[1]),
+            ),
+          ),
+        ],
+        child: const MaterialApp(home: Scaffold(body: PlayerBar())),
+      ),
+    );
+    await tester.pump();
+
+    final controller =
+        ProviderScope.containerOf(
+              tester.element(find.byType(PlayerBar)),
+            ).read(playerControllerProvider.notifier)
+            as _CountingPlayerController;
+    final swipe = find.byKey(const Key('mobile-player-swipe'));
+    await tester.drag(swipe, const Offset(-120, 0));
+    await tester.pump();
+    expect(controller.nextCount, 1);
+    expect(controller.nextItems, <String>['Track 2']);
+    await tester.drag(swipe, const Offset(120, 0));
+    await tester.pump();
+    expect(controller.previousCount, 1);
+    expect(controller.previousItems, <String>['Track 0']);
+    expect(tester.takeException(), isNull);
+  });
+}
+
+class _CountingPlayerController extends PlayerController {
+  _CountingPlayerController(this._state);
+
+  final PlayerControllerState _state;
+  int nextCount = 0;
+  int previousCount = 0;
+  final List<String> nextItems = <String>[];
+  final List<String> previousItems = <String>[];
+
+  @override
+  Future<PlayerControllerState> build() async => _state;
+
+  @override
+  Future<void> playNext() async {
+    nextCount += 1;
+  }
+
+  @override
+  Future<void> playPrevious() async {
+    previousCount += 1;
+  }
+
+  @override
+  Future<void> playNextItem(PlaybackItem item) async {
+    nextCount += 1;
+    nextItems.add(item.title);
+  }
+
+  @override
+  Future<void> playPreviousItem(PlaybackItem item) async {
+    previousCount += 1;
+    previousItems.add(item.title);
+  }
 }
 
 class _SeededPlayerController extends PlayerController {

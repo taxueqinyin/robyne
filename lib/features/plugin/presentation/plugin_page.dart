@@ -27,8 +27,7 @@ class PluginPage extends ConsumerWidget {
     final tokens = RobyneTheme.of(context).tokens;
     final colors = tokens.color;
     final metrics = ref.watch(activeThemeContentMetricsProvider);
-    final compactWidth =
-        WindowSizeClass.of(context).width != WindowWidthClass.expanded;
+    final compactWidth = RobyneLayoutForms.of(context).isMobile;
     final pluginsValue = ref.watch(pluginControllerProvider);
     final importProgress = ref.watch(pluginImportProgressProvider);
     final isImporting = importProgress != null;

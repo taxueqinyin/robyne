@@ -27,9 +27,9 @@ Robyne 的皮肤系统把 UI 拆成两个正交层：Token 层（调色）与 La
 
 ## 决策
 
-### D1. 引入 Window Size Class 作为唯一自适应依据
+### D1. `WindowSizeClass` 只负责测量，`RobyneLayoutForms` 负责唯一形态判定
 
-新建 `lib/core/layout/window_size_class.dart`，采用 Material 3 canonical breakpoints，且**宽高双维**：
+`lib/core/layout/window_size_class.dart` 保留 Material 3 的宽高双维分类：
 
 | Width class | 范围 | Height class | 范围 |
 |---|---|---|---|
@@ -37,7 +37,15 @@ Robyne 的皮肤系统把 UI 拆成两个正交层：Token 层（调色）与 La
 | medium | 600–839 | medium | 480–899 |
 | expanded | ≥ 840 | expanded | ≥ 900 |
 
-删除全项目中散落的自造断点常量（`_compactWidthBreakpoint` 三份、`960` 一份），统一由 `WindowSizeClass.of(context)` 提供。
+应用只承认三种外壳形态：
+
+| 形态 | 判定 | 导航 |
+|---|---|---|
+| `desktop` | expanded width 且非 compact height | 完整文字侧栏 |
+| `phonePortrait` | compact width 且非 compact height | 底部「首页 / 我的」两 Tab |
+| `tablet` | 其余（横屏手机、阔折叠、平板、中等宽度窗口） | 左侧「首页 / 我的」两 Tab |
+
+平板形态不是第四套 UI：它与手机竖屏共用 `MobilePages`，唯一差别是两 Tab 从左下移到左侧。页面不再各自用宽度、高度、侧栏宽度或图标模式推导中间态。
 
 ### D2. 用 size class 判断布局，不用 platform 判断布局
 

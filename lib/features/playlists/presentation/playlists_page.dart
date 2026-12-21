@@ -6,7 +6,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/debug/ime_trace.dart';
-import '../../../core/layout/window_size_class.dart';
+import '../../../core/layout/window_size_class.dart'
+    show RobyneDialogWidth, RobyneLayoutForms;
 import '../../../core/theme/application/theme_providers.dart';
 import '../../../core/theme/domain/theme_strings.dart';
 import '../../../core/theme/infrastructure/token_resolver.dart';
@@ -27,7 +28,11 @@ import '../infrastructure/playlist_repository.dart';
 const String playlistTrackKeyPrefix = 'track-';
 
 class PlaylistsPage extends ConsumerWidget {
-  const PlaylistsPage({super.key});
+  const PlaylistsPage({super.key, this.forceMobileDetail = false});
+
+  /// Lets tests and embedded surfaces request the mobile detail directly.
+  /// In the shell the shared three-form resolver decides this instead.
+  final bool forceMobileDetail;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -35,8 +40,9 @@ class PlaylistsPage extends ConsumerWidget {
     final tokens = RobyneTheme.of(context).tokens;
     final colors = tokens.color;
     final metrics = ref.watch(activeThemeContentMetricsProvider);
-    final sizeClass = WindowSizeClass.of(context);
-    final compactWidth = sizeClass.width != WindowWidthClass.expanded;
+    final layoutForm = RobyneLayoutForms.of(context);
+    final compactWidth = layoutForm.isMobile;
+    final mobileDetail = forceMobileDetail || layoutForm.isMobile;
     final playlistsValue = ref.watch(playlistControllerProvider);
     final selectedPlaylistId = ref.watch(selectedPlaylistIdProvider);
     final rawSelectedPlaylist = playlistsValue.value
@@ -93,30 +99,35 @@ class PlaylistsPage extends ConsumerWidget {
             label: Text(strings.resolve(ThemeStringKey.playlistsNew)),
           )
         : const SizedBox.shrink();
-    final header = Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: <Widget>[
-        Row(
-          children: <Widget>[
-            Expanded(child: title),
-            const SizedBox(width: 12),
-            newButton,
-          ],
-        ),
-        if (isOverview || isCollectionsView) ...<Widget>[
-          const SizedBox(height: 12),
-          Align(alignment: Alignment.centerLeft, child: categories),
-        ],
-        if (compactWidth && isLikedView) ...<Widget>[
-          const SizedBox(height: 10),
-          _AllPlaylistsRow(
-            label: strings.resolve(ThemeStringKey.playlistsAll),
-            onTap: () =>
-                ref.read(selectedPlaylistIdProvider.notifier).showOverview(),
-          ),
-        ],
-      ],
-    );
+    final showSectionTabs = isOverview || isCollectionsView;
+    final header = mobileDetail
+        ? Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: <Widget>[
+              if (canCreatePlaylist) ...<Widget>[
+                Align(alignment: Alignment.centerRight, child: newButton),
+                const SizedBox(height: 10),
+              ],
+              if (showSectionTabs)
+                Align(alignment: Alignment.centerLeft, child: categories),
+            ],
+          )
+        : Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: <Widget>[
+              Row(
+                children: <Widget>[
+                  Expanded(child: title),
+                  const SizedBox(width: 12),
+                  newButton,
+                ],
+              ),
+              if (showSectionTabs) ...<Widget>[
+                const SizedBox(height: 12),
+                Align(alignment: Alignment.centerLeft, child: categories),
+              ],
+            ],
+          );
     return Padding(
       padding: EdgeInsets.fromLTRB(
         metrics.gutterFor(compact: compactWidth),
@@ -180,6 +191,7 @@ class PlaylistsPage extends ConsumerWidget {
                   final playlist = visible.single;
                   return _SelectedPlaylistCard(
                     playlist: playlist,
+                    mobileDetail: mobileDetail,
                     onDelete: playlist.id == PlaylistRepository.favoritesId
                         ? null
                         : () async {
@@ -368,47 +380,6 @@ class _PlaylistSectionTab extends StatelessWidget {
   }
 }
 
-class _AllPlaylistsRow extends StatelessWidget {
-  const _AllPlaylistsRow({required this.label, required this.onTap});
-
-  final String label;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final tokens = RobyneTheme.of(context).tokens;
-    final colors = tokens.color;
-    return ThemedSurface(
-      material: tokens.materials.card,
-      tokens: tokens,
-      fallbackColor: tokens.components.card.surface,
-      radius: tokens.radius.md,
-      onTap: onTap,
-      child: Padding(
-        key: const Key('playlists-all-entry'),
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-        child: Row(
-          children: <Widget>[
-            Icon(Icons.library_music_outlined, color: colors.textSecondary),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Text(
-                label,
-                style: TextStyle(
-                  fontSize: 14,
-                  fontWeight: FontWeight.w600,
-                  color: colors.textPrimary,
-                ),
-              ),
-            ),
-            Icon(Icons.chevron_right, size: 18, color: colors.textMuted),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
 /// One row on the "我的歌单" overview.
 class _PlaylistCard extends StatelessWidget {
   const _PlaylistCard({required this.playlist, required this.onTap});
@@ -494,10 +465,15 @@ class _PlaylistCover extends StatelessWidget {
 enum _PlaylistMode { browse, download, batch }
 
 class _SelectedPlaylistCard extends ConsumerStatefulWidget {
-  const _SelectedPlaylistCard({required this.playlist, required this.onDelete});
+  const _SelectedPlaylistCard({
+    required this.playlist,
+    required this.onDelete,
+    this.mobileDetail = false,
+  });
 
   final MusicPlaylist playlist;
   final Future<void> Function()? onDelete;
+  final bool mobileDetail;
 
   @override
   ConsumerState<_SelectedPlaylistCard> createState() =>
@@ -569,12 +545,13 @@ class _SelectedPlaylistCardState extends ConsumerState<_SelectedPlaylistCard> {
               ),
             )
           else ...<Widget>[
-            SliverPadding(
-              padding: const EdgeInsets.symmetric(horizontal: 8),
-              sliver: SliverToBoxAdapter(
-                child: _TrackColumnHeader(mode: _mode),
+            if (!widget.mobileDetail)
+              SliverPadding(
+                padding: const EdgeInsets.symmetric(horizontal: 8),
+                sliver: SliverToBoxAdapter(
+                  child: _TrackColumnHeader(mode: _mode),
+                ),
               ),
-            ),
             SliverPadding(
               padding: const EdgeInsets.symmetric(horizontal: 8),
               sliver: SliverList.builder(
@@ -585,6 +562,7 @@ class _SelectedPlaylistCardState extends ConsumerState<_SelectedPlaylistCard> {
                     key: ValueKey<String>('$playlistTrackKeyPrefix${item.id}'),
                     item: item,
                     mode: _mode,
+                    mobileDetail: widget.mobileDetail,
                     selected: _selected.contains(item.id),
                     onToggleSelected: () => _toggleSelected(item.id),
                     onPlay: () => ref
@@ -607,20 +585,23 @@ class _SelectedPlaylistCardState extends ConsumerState<_SelectedPlaylistCard> {
     final tokens = RobyneTheme.of(context).tokens;
     final colors = tokens.color;
     final strings = ref.watch(activeThemeStringsProvider);
-    final sizeClass = WindowSizeClass.of(context);
-    final compact = sizeClass.width != WindowWidthClass.expanded;
+    final layoutForm = RobyneLayoutForms.of(context);
+    final compact = layoutForm.isMobile;
+    final iconOnly = widget.mobileDetail || layoutForm.isMobile;
     final coverSize = compact ? 88.0 : 112.0;
     final actions = <Widget>[
       _HeaderPill(
         key: const Key('playlists-play-button'),
         icon: Icons.play_arrow,
         label: strings.resolve(ThemeStringKey.playlistsPlay),
+        iconOnly: iconOnly,
         onTap: () => unawaited(_playPlaylist(context)),
       ),
       _HeaderPill(
         key: const Key('playlists-download-button'),
         icon: Icons.download_outlined,
         label: strings.resolve(ThemeStringKey.playlistsDownload),
+        iconOnly: iconOnly,
         onTap: () => setState(() {
           _mode = _PlaylistMode.download;
           _selected
@@ -632,6 +613,7 @@ class _SelectedPlaylistCardState extends ConsumerState<_SelectedPlaylistCard> {
         key: const Key('playlists-batch-button'),
         icon: Icons.checklist_outlined,
         label: strings.resolve(ThemeStringKey.playlistsBatch),
+        iconOnly: iconOnly,
         onTap: () => setState(() {
           _mode = _PlaylistMode.batch;
           _selected.clear();
@@ -641,20 +623,39 @@ class _SelectedPlaylistCardState extends ConsumerState<_SelectedPlaylistCard> {
         key: const Key('playlists-share-button'),
         icon: Icons.share_outlined,
         label: strings.resolve(ThemeStringKey.playlistsShare),
+        iconOnly: iconOnly,
         onTap: () => _showShareDialog(context),
       ),
+      if (iconOnly)
+        _HeaderPill(
+          key: const Key('playlists-edit-button'),
+          icon: Icons.edit_outlined,
+          label: strings.resolve(ThemeStringKey.playlistsEdit),
+          iconOnly: true,
+          onTap: () => _showEditDialog(context),
+        ),
+      if (iconOnly && widget.onDelete != null)
+        _HeaderPill(
+          key: const Key('playlists-delete-button'),
+          icon: Icons.delete_outline,
+          label: strings.resolve(ThemeStringKey.playlistsDeleteTitle),
+          iconOnly: true,
+          onTap: () => unawaited(widget.onDelete!()),
+        ),
     ];
-    final edit = TextButton.icon(
-      key: const Key('playlists-edit-button'),
-      onPressed: () => _showEditDialog(context),
-      icon: const Icon(Icons.edit_outlined, size: 16),
-      label: Text(strings.resolve(ThemeStringKey.playlistsEdit)),
-      style: TextButton.styleFrom(
-        foregroundColor: colors.textSecondary,
-        minimumSize: const Size(0, 36),
-        padding: const EdgeInsets.symmetric(horizontal: 10),
-      ),
-    );
+    final edit = iconOnly
+        ? const SizedBox.shrink()
+        : TextButton.icon(
+            key: const Key('playlists-edit-button'),
+            onPressed: () => _showEditDialog(context),
+            icon: const Icon(Icons.edit_outlined, size: 16),
+            label: Text(strings.resolve(ThemeStringKey.playlistsEdit)),
+            style: TextButton.styleFrom(
+              foregroundColor: colors.textSecondary,
+              minimumSize: const Size(0, 36),
+              padding: const EdgeInsets.symmetric(horizontal: 10),
+            ),
+          );
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 14, 12, 14),
       child: Column(
@@ -727,7 +728,7 @@ class _SelectedPlaylistCardState extends ConsumerState<_SelectedPlaylistCard> {
           ),
           const SizedBox(height: 12),
           Wrap(spacing: 8, runSpacing: 8, children: actions),
-          if (compact) ...<Widget>[
+          if (compact && !iconOnly) ...<Widget>[
             const SizedBox(height: 6),
             Row(
               children: <Widget>[
@@ -916,55 +917,67 @@ class _SelectedPlaylistCardState extends ConsumerState<_SelectedPlaylistCard> {
 }
 
 /// The small dark pills in the playlist detail header.
+///
+/// On the phone detail the five actions are icon-only: five labelled pills
+/// wrap onto multiple rows at 400dp and leave too little room for the songs.
 class _HeaderPill extends StatelessWidget {
   const _HeaderPill({
     super.key,
     required this.icon,
     required this.label,
     required this.onTap,
+    this.iconOnly = false,
   });
 
   final IconData icon;
   final String label;
   final VoidCallback onTap;
+  final bool iconOnly;
 
   @override
   Widget build(BuildContext context) {
     final tokens = RobyneTheme.of(context).tokens;
     final colors = tokens.color;
-    return Material(
+    final radius = BorderRadius.all(Radius.circular(tokens.radius.full));
+    final pill = Material(
       color: Colors.transparent,
-      borderRadius: BorderRadius.all(Radius.circular(tokens.radius.full)),
+      borderRadius: radius,
       child: InkWell(
         onTap: onTap,
-        borderRadius: BorderRadius.all(Radius.circular(tokens.radius.full)),
+        borderRadius: radius,
         hoverColor: colors.surfaceHover.withValues(alpha: 0.6),
         child: Container(
           height: 36,
-          padding: const EdgeInsets.symmetric(horizontal: 16),
+          width: iconOnly ? 36 : null,
+          padding: iconOnly
+              ? EdgeInsets.zero
+              : const EdgeInsets.symmetric(horizontal: 16),
           decoration: BoxDecoration(
             color: colors.surfaceBase,
-            borderRadius: BorderRadius.all(Radius.circular(tokens.radius.full)),
+            borderRadius: radius,
             border: Border.all(color: colors.borderSubtle),
           ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: <Widget>[
-              Icon(icon, size: 17, color: colors.textPrimary),
-              const SizedBox(width: 8),
-              Text(
-                label,
-                style: TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w600,
-                  color: colors.textPrimary,
+          child: iconOnly
+              ? Icon(icon, size: 18, color: colors.textPrimary)
+              : Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: <Widget>[
+                    Icon(icon, size: 17, color: colors.textPrimary),
+                    const SizedBox(width: 8),
+                    Text(
+                      label,
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                        color: colors.textPrimary,
+                      ),
+                    ),
+                  ],
                 ),
-              ),
-            ],
-          ),
         ),
       ),
     );
+    return iconOnly ? Tooltip(message: label, child: pill) : pill;
   }
 }
 
@@ -1331,6 +1344,7 @@ class _PlaylistTrackRow extends ConsumerStatefulWidget {
     required this.onToggleSelected,
     required this.onPlay,
     required this.onRemove,
+    this.mobileDetail = false,
   });
 
   final PlaybackItem item;
@@ -1339,6 +1353,7 @@ class _PlaylistTrackRow extends ConsumerStatefulWidget {
   final VoidCallback onToggleSelected;
   final VoidCallback onPlay;
   final Future<void> Function() onRemove;
+  final bool mobileDetail;
 
   @override
   ConsumerState<_PlaylistTrackRow> createState() => _PlaylistTrackRowState();
@@ -1349,7 +1364,7 @@ class _PlaylistTrackRowState extends ConsumerState<_PlaylistTrackRow> {
   bool _hovered = false;
   bool _focused = false;
 
-  bool get _showRowActions => _hovered || _focused;
+  bool get _showRowActions => widget.mobileDetail || _hovered || _focused;
 
   @override
   void dispose() {
@@ -1359,6 +1374,9 @@ class _PlaylistTrackRowState extends ConsumerState<_PlaylistTrackRow> {
 
   @override
   Widget build(BuildContext context) {
+    if (widget.mobileDetail) {
+      return _buildMobileRow(context);
+    }
     final tokens = RobyneTheme.of(context).tokens;
     final colors = tokens.color;
     final strings = ref.watch(activeThemeStringsProvider);
@@ -1503,6 +1521,116 @@ class _PlaylistTrackRowState extends ConsumerState<_PlaylistTrackRow> {
                           ],
                         )
                       : null,
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// Phone detail: song name on the first line, artist and album together on
+  /// the second. Duration and the desktop column header are omitted, and the
+  /// two row actions are always visible because touch has no hover.
+  Widget _buildMobileRow(BuildContext context) {
+    final tokens = RobyneTheme.of(context).tokens;
+    final colors = tokens.color;
+    final strings = ref.watch(activeThemeStringsProvider);
+    final item = widget.item;
+    final selectable = widget.mode != _PlaylistMode.browse;
+    final artist = item.artist?.trim().isNotEmpty == true
+        ? item.artist!.trim()
+        : item.platform?.trim().isNotEmpty == true
+        ? item.platform!.trim()
+        : '';
+    final album = item.album?.trim() ?? '';
+    final secondary = <String>[
+      if (artist.isNotEmpty) artist,
+      if (album.isNotEmpty) album,
+    ].join(' · ');
+    return SongContextMenuRegion(
+      item: item,
+      onDelete: widget.onRemove,
+      child: InkWell(
+        onTap: selectable ? widget.onToggleSelected : widget.onPlay,
+        borderRadius: BorderRadius.circular(tokens.radius.sm),
+        child: Container(
+          margin: const EdgeInsets.only(bottom: 2),
+          padding: const EdgeInsets.fromLTRB(8, 8, 4, 8),
+          decoration: BoxDecoration(
+            color: widget.selected
+                ? colors.surfaceHover.withValues(alpha: 0.35)
+                : Colors.transparent,
+            borderRadius: BorderRadius.circular(tokens.radius.sm),
+          ),
+          child: Row(
+            children: <Widget>[
+              if (selectable)
+                SizedBox(
+                  width: 28,
+                  child: Icon(
+                    widget.selected
+                        ? Icons.check_circle_outline
+                        : Icons.radio_button_unchecked,
+                    size: 18,
+                    color: widget.selected ? colors.success : colors.textMuted,
+                  ),
+                ),
+              SizedBox(
+                width: 42,
+                height: 42,
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(tokens.radius.sm),
+                  child: ArtworkView(artworkUrl: item.artworkUrl),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: <Widget>[
+                    Text(
+                      item.title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w600,
+                        color: colors.textPrimary,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      secondary,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(fontSize: 11, color: colors.textMuted),
+                    ),
+                  ],
+                ),
+              ),
+              if (!selectable) ...<Widget>[
+                IconButton(
+                  key: const Key('mobile-track-remove'),
+                  tooltip: strings.resolve(ThemeStringKey.actionRemove),
+                  icon: const Icon(Icons.remove_circle_outline, size: 19),
+                  visualDensity: VisualDensity.compact,
+                  padding: EdgeInsets.zero,
+                  constraints: const BoxConstraints(
+                    minWidth: 34,
+                    minHeight: 34,
+                  ),
+                  onPressed: widget.onRemove,
+                ),
+                SongActionsMenuButton(
+                  key: const Key('mobile-track-more'),
+                  item: item,
+                  iconSize: 19,
+                  icon: Icons.more_horiz,
+                  tooltipKey: ThemeStringKey.playerMore,
+                  onDelete: widget.onRemove,
                 ),
               ],
             ],

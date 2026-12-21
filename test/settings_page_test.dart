@@ -16,9 +16,12 @@ import 'package:robyne/core/theme/application/theme_providers.dart';
 import 'support/xuan_fixture.dart';
 
 void main() {
-  testWidgets('settings page exposes shortcut tab and records a shortcut', (
+  testWidgets('desktop settings exposes shortcut tab and records a shortcut', (
     tester,
   ) async {
+    tester.view.physicalSize =
+        const Size(1280, 900) * tester.view.devicePixelRatio;
+    addTearDown(tester.view.resetPhysicalSize);
     late _FakeSettingsController controller;
     await tester.pumpWidget(
       ProviderScope(
@@ -124,6 +127,31 @@ void main() {
       controller.state.value!.lyricSettings.desktopLyricStrokeColorValue,
       LyricSettings.noStrokeColorValue,
     );
+  });
+
+  testWidgets('mobile settings hides the keyboard-shortcut tab', (
+    tester,
+  ) async {
+    tester.view.physicalSize =
+        const Size(400, 800) * tester.view.devicePixelRatio;
+    addTearDown(tester.view.resetPhysicalSize);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          baseThemePackageProvider.overrideWithValue(xuanFixture()),
+          settingsControllerProvider.overrideWith(_FakeSettingsController.new),
+        ],
+        child: const MaterialApp(home: Scaffold(body: SettingsPage())),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('常规'), findsOneWidget);
+    expect(find.text('外观'), findsOneWidget);
+    expect(find.text('歌词'), findsOneWidget);
+    expect(find.text('快捷键'), findsNothing);
+    expect(find.byType(Tab), findsNWidgets(3));
+    expect(tester.takeException(), isNull);
   });
 }
 

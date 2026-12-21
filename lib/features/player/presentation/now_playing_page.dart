@@ -35,6 +35,7 @@ import '../../settings/application/settings_providers.dart';
 import '../application/player_providers.dart';
 import '../domain/playback_item.dart';
 import 'artwork_view.dart';
+import 'mobile_now_playing_page.dart' show MobileNowPlayingPage;
 import 'progress_slider.dart';
 
 const _lyricsSystemEnabled = true;
@@ -110,6 +111,7 @@ class NowPlayingPage extends ConsumerWidget {
   const NowPlayingPage({
     super.key,
     this.immersive = false,
+    this.mobile = false,
     this.onClose,
     this.showWindowControls = false,
   });
@@ -117,8 +119,12 @@ class NowPlayingPage extends ConsumerWidget {
   /// True when this page is covering the whole shell as an immersive layer.
   ///
   /// The immersive variant owns its close affordance and never pushes a
-  /// route, so opening and closing it does not disturb the shell's tab.
   final bool immersive;
+
+  /// Explicit platform form from the shell. A narrow *desktop* window still
+  /// uses the desktop player (and its right-click surfaces), while a phone
+  /// uses the touch composition even if its viewport is unusually wide.
+  final bool mobile;
   final VoidCallback? onClose;
   final bool showWindowControls;
 
@@ -130,6 +136,42 @@ class NowPlayingPage extends ConsumerWidget {
     final item = ref.watch(
       playerControllerProvider.select((value) => value.value?.currentItem),
     );
+    // The phone's player is its own composition: an edge-faded cover,
+    // tap-to-lyrics, and the same two menu surfaces as desktop right-click.
+    // It is the player for the mobile shell, immersive or not; with no loaded
+    // track it still renders the empty player rather than falling back to the
+    // desktop TabBar composition.
+    if (mobile) {
+      final strings = ref.watch(activeThemeStringsProvider);
+      final current =
+          item ??
+          PlaybackItem(
+            id: 'robyne:empty',
+            type: PlaybackItemType.local,
+            title: strings.resolve(ThemeStringKey.playerNothingPlaying),
+          );
+      Future<void> openSongMore(Offset anchor) => item == null
+          ? Future<void>.value()
+          : showSongActionsMenu(
+              context,
+              ref,
+              anchor,
+              item,
+              headerKey: ThemeStringKey.nowPlayingSongMenu,
+            );
+      Future<void> openLyricMore(Offset anchor) => item == null
+          ? Future<void>.value()
+          : showLyricActionsMenu(context, ref, item, position: anchor);
+      return Theme(
+        data: ref.watch(nowPlayingThemeDataProvider),
+        child: MobileNowPlayingPage(
+          item: current,
+          onClose: immersive ? onClose : null,
+          onSongMore: openSongMore,
+          onLyricMore: openLyricMore,
+        ),
+      );
+    }
     final strings = ref.watch(activeThemeStringsProvider);
     // The player owns its own brightness when the skin asks for it (QQ Music's
     // light player inside a dark app). Overriding the theme extension here —
@@ -825,7 +867,8 @@ class _PlayerContent extends ConsumerWidget {
         false;
 
     final sizeClass = WindowSizeClass.of(context);
-    final padding = sizeClass.isCompactWidth ? 12.0 : 24.0;
+    final compactWidth = sizeClass.isCompactWidth;
+    final padding = compactWidth ? 12.0 : 24.0;
 
     // The transport floats over the bottom of the window, so the composition
     // reserves its height instead of letting the cover slide underneath it.
@@ -887,7 +930,7 @@ class _PlayerContent extends ConsumerWidget {
             ],
           );
 
-    if (sizeClass.isCompactWidth) {
+    if (compactWidth) {
       // Compact width: the two panes cannot share the axis, so they become
       // tabs. This is the Material list-detail pattern; stacking them would
       // give each pane ~80dp of height on a landscape phone.
@@ -2063,79 +2106,91 @@ class _LyricMenuRegion extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     return GestureDetector(
       behavior: HitTestBehavior.translucent,
-      onSecondaryTapDown: (details) async {
-        // The page-wide song menu wraps this region, so without claiming the
-        // gesture first, both menus open. Whoever wins the flag shows; the
-        // loser stays shut.
-        if (!beginSongMenu()) {
-          return;
-        }
-        await _showLyricMenu(context, ref, details.globalPosition);
-      },
+      onSecondaryTapDown: (details) => showLyricActionsMenu(
+        context,
+        ref,
+        item,
+        position: details.globalPosition,
+      ),
       child: child,
     );
   }
+}
 
-  Future<void> _showLyricMenu(
-    BuildContext context,
-    WidgetRef ref,
-    Offset position,
-  ) async {
-    final strings = ref.read(activeThemeStringsProvider);
-    try {
-      final selected = await showMenu<String>(
-        context: context,
-        position: RelativeRect.fromLTRB(
-          position.dx,
-          position.dy,
-          position.dx,
-          position.dy,
-        ),
-        items: <PopupMenuEntry<String>>[
-          PopupMenuItem<String>(
-            enabled: false,
-            child: _MenuHeader(
-              strings.resolve(ThemeStringKey.nowPlayingLyricMenu),
-            ),
-          ),
-          const PopupMenuDivider(),
-          PopupMenuItem<String>(
-            value: 'search',
-            child: ListTile(
-              leading: const Icon(Icons.manage_search),
-              title: Text(strings.resolve(ThemeStringKey.playerSearchLyric)),
-            ),
-          ),
-          PopupMenuItem<String>(
-            value: 'local',
-            child: ListTile(
-              leading: const Icon(Icons.file_open),
-              title: Text(strings.resolve(ThemeStringKey.playerLinkLocalLyric)),
-            ),
-          ),
-          PopupMenuItem<String>(
-            value: 'offset',
-            enabled: false,
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-            height: 124,
-            child: _LyricOffsetMenuPanel(item: item),
-          ),
-          PopupMenuItem<String>(
-            value: 'clear',
-            child: ListTile(
-              leading: const Icon(Icons.link_off),
-              title: Text(strings.resolve(ThemeStringKey.playerClearLyricLink)),
-            ),
-          ),
-        ],
-      );
-      if (!context.mounted || selected == null) {
-        return;
-      }
-      await _NowPlayingMenu.runLyricAction(context, ref, item, selected);
-    } finally {
-      endSongMenu();
+/// The lyric actions exposed by a desktop right-click on the lyric surface.
+///
+/// The phone's `…` button draws the same entries from a touch anchor, so the
+/// two form factors cannot drift into different feature sets.
+List<PopupMenuEntry<String>> lyricMenuEntries(
+  ThemeStrings strings,
+  PlaybackItem item,
+) {
+  return <PopupMenuEntry<String>>[
+    PopupMenuItem<String>(
+      enabled: false,
+      child: _MenuHeader(strings.resolve(ThemeStringKey.nowPlayingLyricMenu)),
+    ),
+    const PopupMenuDivider(),
+    PopupMenuItem<String>(
+      value: 'search',
+      child: ListTile(
+        leading: const Icon(Icons.manage_search),
+        title: Text(strings.resolve(ThemeStringKey.playerSearchLyric)),
+      ),
+    ),
+    PopupMenuItem<String>(
+      value: 'local',
+      child: ListTile(
+        leading: const Icon(Icons.file_open),
+        title: Text(strings.resolve(ThemeStringKey.playerLinkLocalLyric)),
+      ),
+    ),
+    PopupMenuItem<String>(
+      value: 'offset',
+      enabled: false,
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      height: 124,
+      child: _LyricOffsetMenuPanel(item: item),
+    ),
+    PopupMenuItem<String>(
+      value: 'clear',
+      child: ListTile(
+        leading: const Icon(Icons.link_off),
+        title: Text(strings.resolve(ThemeStringKey.playerClearLyricLink)),
+      ),
+    ),
+  ];
+}
+
+/// Opens the lyric-only menu at a button anchor rather than a right-click.
+Future<void> showLyricActionsMenu(
+  BuildContext context,
+  WidgetRef ref,
+  PlaybackItem item, {
+  Offset? position,
+}) async {
+  if (!beginSongMenu()) {
+    return;
+  }
+  final anchor = position ?? Offset.zero;
+  final strings = ref.read(activeThemeStringsProvider);
+  try {
+    final selected = await showMenu<String>(
+      context: context,
+      position: RelativeRect.fromLTRB(
+        anchor.dx,
+        anchor.dy,
+        anchor.dx,
+        anchor.dy,
+      ),
+      items: lyricMenuEntries(strings, item),
+    );
+    if (!context.mounted || selected == null) {
+      return;
     }
+    await _NowPlayingMenu.runLyricAction(context, ref, item, selected);
+  } finally {
+    endSongMenu();
   }
 }
 

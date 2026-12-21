@@ -2,6 +2,8 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/layout/window_size_class.dart' show RobyneLayoutForms;
+
 import '../../../core/theme/application/theme_providers.dart';
 import '../../../core/theme/domain/theme_layout.dart';
 import '../../../core/theme/domain/theme_strings.dart';
@@ -10,9 +12,6 @@ import '../../player/application/player_providers.dart';
 import '../../player/domain/playback_item.dart';
 import '../application/library_providers.dart';
 import '../../../shared/widgets/song_actions_menu.dart';
-
-/// Matches the shell breakpoint in [RobyneShell].
-const double _compactWidthBreakpoint = 700;
 
 class LibraryPage extends ConsumerWidget {
   const LibraryPage({super.key});
@@ -81,8 +80,7 @@ class LibraryPage extends ConsumerWidget {
     // sizing are all part of a skin's voice, and hardcoding them is what made
     // "make the rows a bit tighter" a code change instead of a manifest edit.
     final metrics = ref.watch(activeThemeContentMetricsProvider);
-    final compactWidth =
-        MediaQuery.sizeOf(context).width < _compactWidthBreakpoint;
+    final compactWidth = RobyneLayoutForms.of(context).isMobile;
     final gutter = metrics.gutterFor(compact: compactWidth);
 
     // On phone widths the title and both buttons do not fit on one line,

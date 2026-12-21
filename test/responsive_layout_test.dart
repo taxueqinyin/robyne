@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:robyne/core/layout/window_size_class.dart';
 import 'package:robyne/core/result/result.dart';
+import 'package:robyne/core/theme/application/theme_providers.dart';
 import 'package:robyne/features/player/application/player_providers.dart';
 import 'package:robyne/features/player/domain/audio_player_service.dart';
 import 'package:robyne/features/player/domain/media_source.dart';
@@ -16,6 +17,8 @@ import 'package:robyne/features/player/presentation/progress_slider.dart';
 import 'package:robyne/features/player/presentation/queue_page.dart';
 import 'package:robyne/features/playlists/application/playlist_providers.dart';
 import 'package:robyne/features/playlists/domain/music_playlist.dart';
+
+import 'support/xuan_fixture.dart';
 
 /// Representative surfaces the app must render without dropping content.
 ///
@@ -31,6 +34,45 @@ const _phoneLandscape = Size(800, 360);
 const _desktop = Size(1280, 900);
 
 void main() {
+  group('RobyneLayoutForms', () {
+    test('resolves exactly three shell forms', () {
+      expect(
+        RobyneLayoutForms.fromSize(const Size(400, 800)),
+        RobyneLayoutForm.phonePortrait,
+      );
+      expect(
+        RobyneLayoutForms.fromSize(const Size(800, 360)),
+        RobyneLayoutForm.tablet,
+      );
+      expect(
+        RobyneLayoutForms.fromSize(const Size(760, 760)),
+        RobyneLayoutForm.tablet,
+      );
+      expect(
+        RobyneLayoutForms.fromSize(const Size(1024, 768)),
+        RobyneLayoutForm.desktop,
+      );
+      expect(
+        RobyneLayoutForms.fromSize(const Size(1280, 900)),
+        RobyneLayoutForm.desktop,
+      );
+    });
+
+    test('both mobile forms share the same content decisions', () {
+      for (final form in <RobyneLayoutForm>[
+        RobyneLayoutForm.phonePortrait,
+        RobyneLayoutForm.tablet,
+      ]) {
+        expect(form.isMobile, isTrue);
+        expect(form.isDesktop, isFalse);
+      }
+      expect(RobyneLayoutForm.phonePortrait.hasBottomTabs, isTrue);
+      expect(RobyneLayoutForm.phonePortrait.hasLeftTabs, isFalse);
+      expect(RobyneLayoutForm.tablet.hasBottomTabs, isFalse);
+      expect(RobyneLayoutForm.tablet.hasLeftTabs, isTrue);
+    });
+  });
+
   group('WindowSizeClass', () {
     test('classifies width and height independently', () {
       expect(
@@ -84,7 +126,7 @@ void main() {
           Consumer(builder: (context, ref, _) => const QueuePage()),
         );
         expect(tester.takeException(), isNull);
-        expect(find.text('Queue'), findsWidgets);
+        expect(find.byType(QueuePage), findsOneWidget);
       });
 
       testWidgets('NowPlayingPage renders at $size', (tester) async {
@@ -444,27 +486,87 @@ void main() {
     });
   }
 
-  testWidgets('queue collapses to tabs below the expanded breakpoint', (
+  testWidgets('mobile queue tabs keep one stable toolbar and row layout', (
     tester,
   ) async {
     await _pumpAt(
       tester,
       _phonePortrait,
       Consumer(builder: (context, ref, _) => const QueuePage()),
+      overrides: [baseThemePackageProvider.overrideWithValue(xuanFixture())],
     );
-    expect(find.byType(TabBar), findsOneWidget);
-    expect(find.text('History'), findsWidgets);
-
-    await _pumpAt(
-      tester,
-      _desktop,
-      Consumer(builder: (context, ref, _) => const QueuePage()),
-    );
-    // Side-by-side panes: no tab bar, and both panes are on screen at once.
     expect(find.byType(TabBar), findsNothing);
-    expect(find.byType(VerticalDivider), findsOneWidget);
+    expect(find.byKey(const Key('queue-tab-current')), findsOneWidget);
+    expect(find.byKey(const Key('queue-tab-history')), findsOneWidget);
+    expect(find.text('当前播放'), findsOneWidget);
+    expect(find.text('历史记录'), findsOneWidget);
+    expect(find.text('播放队列'), findsNothing);
+    expect(find.byKey(const Key('queue-mode-button')), findsOneWidget);
+    expect(find.byKey(const Key('clear-list-button')), findsOneWidget);
+    expect(find.byIcon(Icons.delete_outline), findsOneWidget);
+    expect(find.byIcon(Icons.clear_all), findsNothing);
+    final tabsRect = tester.getRect(find.byKey(const Key('queue-tab-current')));
+    final toolbarRect = tester.getRect(
+      find.byKey(const Key('clear-list-button')),
+    );
+
+    await tester.tap(find.byKey(const Key('queue-tab-history')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('queue-mode-button')), findsNothing);
+    expect(find.byKey(const Key('clear-list-button')), findsOneWidget);
+    expect(find.byIcon(Icons.delete_outline), findsOneWidget);
+    expect(
+      tester.getRect(find.byKey(const Key('queue-tab-current'))),
+      tabsRect,
+      reason: 'switching tabs must not move the fixed text tabs',
+    );
+    expect(
+      tester.getRect(find.byKey(const Key('clear-list-button'))),
+      toolbarRect,
+      reason: 'switching tabs must not move the fixed toolbar',
+    );
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets(
+    'mobile queue mode shows its label and count and still switches',
+    (tester) async {
+      final items = List<PlaybackItem>.generate(
+        30,
+        (index) => PlaybackItem.plugin(
+          platform: 'Test',
+          musicId: '$index',
+          title: 'Track $index',
+          raw: <String, Object?>{'id': '$index'},
+        ),
+      );
+      final controller = _SeededPlayerController(
+        PlayerControllerState(
+          queue: items,
+          currentItem: items.first,
+          playbackMode: PlaybackMode.allLoop,
+        ),
+      );
+      await _pumpAt(
+        tester,
+        _phonePortrait,
+        Consumer(builder: (context, ref, _) => const QueuePage()),
+        overrides: <Object>[
+          baseThemePackageProvider.overrideWithValue(xuanFixture()),
+          playerControllerProvider.overrideWith(() => controller),
+        ],
+      );
+      final modeButton = find.byKey(const Key('queue-mode-button'));
+      expect(modeButton, findsOneWidget);
+      expect(find.text('列表循环(30)'), findsOneWidget);
+      expect(find.byIcon(Icons.repeat), findsOneWidget);
+
+      await tester.tap(modeButton);
+      await tester.pump();
+      expect(controller.modeChanges, <PlaybackMode>[PlaybackMode.singleLoop]);
+      expect(tester.takeException(), isNull);
+    },
+  );
 }
 
 /// Pumps [child] inside a viewport of exactly [size] logical pixels.
@@ -499,9 +601,15 @@ class _SeededPlayerController extends PlayerController {
   _SeededPlayerController(this._state);
 
   final PlayerControllerState _state;
+  final List<PlaybackMode> modeChanges = <PlaybackMode>[];
 
   @override
   Future<PlayerControllerState> build() async => _state;
+
+  @override
+  Future<void> setPlaybackMode(PlaybackMode mode) async {
+    modeChanges.add(mode);
+  }
 }
 
 class _SeededPlaylistController extends PlaylistController {

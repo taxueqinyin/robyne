@@ -16,9 +16,8 @@ void main() {
   testWidgets('app shell exposes the flagship navigation entries', (
     tester,
   ) async {
-    // The flagship sidebar is a desktop-shaped surface; the default 800x600
-    // test viewport resolves to the phone shell, so declare the desktop size
-    // this assertion is about.
+    // The flagship sidebar is a desktop-shaped surface; default 800x600 is
+    // now a tablet form, so declare the desktop size this assertion is about.
     tester.view.physicalSize =
         const Size(1280, 900) * tester.view.devicePixelRatio;
     addTearDown(tester.view.resetPhysicalSize);

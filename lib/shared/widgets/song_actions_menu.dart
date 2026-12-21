@@ -161,7 +161,10 @@ class SongActionsMenuButton extends ConsumerWidget {
         icon: Icon(icon),
         onPressed: () {
           final box = context.findRenderObject() as RenderBox?;
-          final origin = box == null
+          // A hover or focus change can mark the button dirty before its next
+          // layout. `localToGlobal` asserts debugNeedsLayout on such a box, so
+          // fall back to the pointer origin rather than crashing the frame.
+          final origin = box == null || box.debugNeedsLayout
               ? Offset.zero
               : box.localToGlobal(box.size.bottomLeft(Offset.zero));
           showSongActionsMenu(

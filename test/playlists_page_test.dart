@@ -3,10 +3,22 @@ import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:robyne/core/theme/application/theme_providers.dart';
 import 'package:robyne/features/player/domain/playback_item.dart';
 import 'package:robyne/features/playlists/application/playlist_providers.dart';
 import 'package:robyne/features/playlists/domain/music_playlist.dart';
 import 'package:robyne/features/playlists/presentation/playlists_page.dart';
+
+import 'support/xuan_fixture.dart';
+
+/// The default widget-test viewport is tablet-shaped under the three-form
+/// resolver. Desktop page tests request their viewport through [tester].
+Future<void> _pumpDesktop(WidgetTester tester, Widget child) async {
+  tester.view.physicalSize =
+      const Size(1280, 900) * tester.view.devicePixelRatio;
+  addTearDown(tester.view.resetPhysicalSize);
+  await tester.pumpWidget(child);
+}
 
 void main() {
   test('overview and liked are distinct selections', () {
@@ -27,15 +39,16 @@ void main() {
       overviewCollectionsPlaylistId,
     );
   });
-
   testWidgets('owned and saved playlists render in separate tabs', (
     tester,
   ) async {
     late ProviderContainer container;
-    await tester.pumpWidget(
+    await _pumpDesktop(
+      tester,
       UncontrolledProviderScope(
         container: container = ProviderContainer(
           overrides: [
+            baseThemePackageProvider.overrideWithValue(xuanFixture()),
             playlistControllerProvider.overrideWith(
               _ClassifiedPlaylistController.new,
             ),
@@ -51,7 +64,7 @@ void main() {
     expect(find.text('Created playlist'), findsOneWidget);
     expect(find.text('Saved playlist'), findsNothing);
 
-    await tester.tap(find.text('Saved'));
+    await tester.tap(find.text('收藏歌单'));
     await _pumpUi(tester);
     expect(find.text('Created playlist'), findsNothing);
     expect(find.text('Saved playlist'), findsOneWidget);
@@ -61,10 +74,12 @@ void main() {
     'the section switch selects one tab and keeps 新建歌单 in the corner',
     (tester) async {
       late ProviderContainer container;
-      await tester.pumpWidget(
+      await _pumpDesktop(
+        tester,
         UncontrolledProviderScope(
           container: container = ProviderContainer(
             overrides: [
+              baseThemePackageProvider.overrideWithValue(xuanFixture()),
               playlistControllerProvider.overrideWith(
                 _ClassifiedPlaylistController.new,
               ),
@@ -94,7 +109,7 @@ void main() {
       final buttonRect = tester.getRect(button);
       expect(
         buttonRect.center.dx,
-        greaterThan(tester.getRect(find.text('Playlists')).center.dx),
+        greaterThan(tester.getRect(find.text('我的歌单')).center.dx),
       );
       expect(
         buttonRect.bottom,
@@ -102,8 +117,7 @@ void main() {
           tester.getRect(find.byKey(const Key('playlists-tab-owned'))).top,
         ),
       );
-
-      await tester.tap(find.text('Saved'));
+      await tester.tap(find.text('收藏歌单'));
       await _pumpUi(tester);
       expect(find.text('Saved playlist'), findsOneWidget);
       // Exactly one tab owns the selected fill, and the created tab does not
@@ -112,16 +126,65 @@ void main() {
       expect(tabFill('playlists-tab-collections'), ownedSelectedFill);
       expect(tester.getRect(button), buttonRect);
 
-      await tester.tap(find.text('Created'));
+      await tester.tap(find.text('自建歌单'));
       await _pumpUi(tester);
       expect(tabFill('playlists-tab-owned'), ownedSelectedFill);
       expect(tabFill('playlists-tab-collections'), savedUnselectedFill);
     },
   );
 
-  testWidgets('a phone header keeps 新建歌单 compact and right aligned', (
+  testWidgets('mobile overview exposes creation and both section tabs', (
     tester,
   ) async {
+    tester.view.physicalSize =
+        const Size(400, 800) * tester.view.devicePixelRatio;
+    addTearDown(tester.view.resetPhysicalSize);
+    late _FakePlaylistController playlistController;
+    late ProviderContainer container;
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container = ProviderContainer(
+          overrides: [
+            baseThemePackageProvider.overrideWithValue(xuanFixture()),
+            playlistControllerProvider.overrideWith(() {
+              playlistController = _FakePlaylistController();
+              return playlistController;
+            }),
+          ],
+        ),
+        child: const MaterialApp(home: Scaffold(body: PlaylistsPage())),
+      ),
+    );
+    addTearDown(container.dispose);
+    container.read(selectedPlaylistIdProvider.notifier).showOverview();
+    await _pumpUi(tester);
+
+    final newButton = find.byKey(const Key('playlists-new-button'));
+    expect(newButton, findsOneWidget);
+    expect(find.text('新建歌单'), findsOneWidget);
+    final buttonRect = tester.getRect(newButton);
+    expect(buttonRect.bottom, lessThan(tester.getRect(find.text('自建歌单')).top));
+
+    await tester.tap(newButton);
+    await _pumpUi(tester);
+    await tester.enterText(find.byType(TextField), '移动新歌单');
+    await tester.tap(find.text('创建'));
+    await _pumpUi(tester);
+    expect(playlistController.createdNames, <String>['移动新歌单']);
+    expect(find.text('移动新歌单'), findsOneWidget);
+
+    await tester.tap(find.text('收藏歌单'));
+    await _pumpUi(tester);
+    expect(
+      container.read(selectedPlaylistIdProvider),
+      overviewCollectionsPlaylistId,
+    );
+    expect(find.byKey(const Key('playlists-tab-owned')), findsOneWidget);
+    expect(find.byKey(const Key('playlists-tab-collections')), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('phone layout hides desktop playlist chrome', (tester) async {
     tester.view.physicalSize =
         const Size(400, 800) * tester.view.devicePixelRatio;
     addTearDown(tester.view.resetPhysicalSize);
@@ -142,53 +205,13 @@ void main() {
     container.read(selectedPlaylistIdProvider.notifier).showOverview();
     await _pumpUi(tester);
 
-    final pageWidth = tester.getSize(find.byType(PlaylistsPage)).width;
-    final buttonRect = tester.getRect(
-      find.byKey(const Key('playlists-new-button')),
-    );
-    // The compact branch used to stretch the button across the content
-    // column; it stays sized to its label and pinned to the right gutter.
-    // (Sizes here come from the test font, so the check is relative to the
-    // page rather than a literal width.)
-    expect(buttonRect.width, lessThan(pageWidth * 0.8));
-    expect(buttonRect.right, greaterThan(pageWidth - 40));
-    expect(
-      buttonRect.bottom,
-      lessThan(
-        tester.getRect(find.byKey(const Key('playlists-tab-owned'))).top,
-      ),
-    );
+    expect(find.text('Playlists'), findsNothing);
+    expect(find.byKey(const Key('playlists-new-button')), findsOneWidget);
+    expect(find.byKey(const Key('playlists-tab-owned')), findsOneWidget);
+    expect(find.byKey(const Key('playlists-tab-collections')), findsOneWidget);
+    expect(find.byKey(const Key('playlists-all-entry')), findsNothing);
+    expect(find.text('全部歌单'), findsNothing);
     expect(tester.takeException(), isNull);
-  });
-
-  testWidgets('phone liked view links to the full playlist overview', (
-    tester,
-  ) async {
-    tester.view.physicalSize =
-        const Size(400, 800) * tester.view.devicePixelRatio;
-    addTearDown(tester.view.resetPhysicalSize);
-    late ProviderContainer container;
-    await tester.pumpWidget(
-      UncontrolledProviderScope(
-        container: container = ProviderContainer(
-          overrides: [
-            playlistControllerProvider.overrideWith(
-              _ClassifiedPlaylistController.new,
-            ),
-          ],
-        ),
-        child: const MaterialApp(home: Scaffold(body: PlaylistsPage())),
-      ),
-    );
-    addTearDown(container.dispose);
-    await _pumpUi(tester);
-
-    expect(find.byKey(const Key('playlists-all-entry')), findsOneWidget);
-    await tester.tap(find.byKey(const Key('playlists-all-entry')));
-    await _pumpUi(tester);
-
-    expect(container.read(selectedPlaylistIdProvider), overviewPlaylistId);
-    expect(find.text('Created playlist'), findsOneWidget);
   });
 
   testWidgets('creates Chinese playlists and confirms destructive actions', (
@@ -196,7 +219,8 @@ void main() {
   ) async {
     late _FakePlaylistController controller;
     late ProviderContainer container;
-    await tester.pumpWidget(
+    await _pumpDesktop(
+      tester,
       UncontrolledProviderScope(
         container: container = ProviderContainer(
           overrides: [
@@ -263,7 +287,8 @@ void main() {
     tester,
   ) async {
     late ProviderContainer container;
-    await tester.pumpWidget(
+    await _pumpDesktop(
+      tester,
       UncontrolledProviderScope(
         container: container = ProviderContainer(
           overrides: [
@@ -305,7 +330,8 @@ void main() {
 
   testWidgets('track actions stay visible for keyboard focus', (tester) async {
     late ProviderContainer container;
-    await tester.pumpWidget(
+    await _pumpDesktop(
+      tester,
       UncontrolledProviderScope(
         container: container = ProviderContainer(
           overrides: [
@@ -342,7 +368,8 @@ void main() {
     tester,
   ) async {
     late ProviderContainer container;
-    await tester.pumpWidget(
+    await _pumpDesktop(
+      tester,
       UncontrolledProviderScope(
         container: container = ProviderContainer(
           overrides: [
@@ -375,6 +402,68 @@ void main() {
     expect(hovered, before);
     await mouse.removePointer();
   });
+
+  testWidgets(
+    'phone detail uses icon tools, persistent actions and two lines',
+    (tester) async {
+      tester.view.physicalSize =
+          const Size(400, 800) * tester.view.devicePixelRatio;
+      addTearDown(tester.view.resetPhysicalSize);
+      late ProviderContainer container;
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container = ProviderContainer(
+            overrides: [
+              playlistControllerProvider.overrideWith(
+                _MobileDetailController.new,
+              ),
+            ],
+          ),
+          child: const MaterialApp(
+            home: Scaffold(body: PlaylistsPage(forceMobileDetail: true)),
+          ),
+        ),
+      );
+      addTearDown(container.dispose);
+      container
+          .read(selectedPlaylistIdProvider.notifier)
+          .select('playlist:phone');
+      await _pumpUi(tester);
+
+      // No overview entry or desktop column labels.
+      expect(find.byKey(const Key('playlists-all-entry')), findsNothing);
+      expect(find.byKey(const Key('playlists-new-button')), findsNothing);
+      expect(find.byKey(const Key('playlists-tab-owned')), findsNothing);
+      expect(find.byKey(const Key('playlists-tab-collections')), findsNothing);
+      expect(find.text('歌名/歌手'), findsNothing);
+      expect(find.text('时长'), findsNothing);
+      expect(find.text('03:20'), findsNothing);
+
+      // Five actions keep their keys but render no labels.
+      for (final key in <String>[
+        'playlists-play-button',
+        'playlists-download-button',
+        'playlists-batch-button',
+        'playlists-share-button',
+        'playlists-edit-button',
+      ]) {
+        expect(find.byKey(Key(key)), findsOneWidget, reason: key);
+      }
+      expect(find.text('Play'), findsNothing);
+      expect(find.text('Download'), findsNothing);
+      expect(find.text('Batch'), findsNothing);
+      expect(find.text('Share'), findsNothing);
+      expect(find.text('Edit'), findsNothing);
+
+      // Remove/more are present without hovering, and the second line carries
+      // both the artist and album.
+      expect(find.byKey(const Key('mobile-track-remove')), findsOneWidget);
+      expect(find.byKey(const Key('mobile-track-more')), findsOneWidget);
+      expect(find.text('测试歌曲'), findsOneWidget);
+      expect(find.text('测试歌手 · 测试专辑'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
 }
 
 Future<void> _pumpUi(WidgetTester tester) async {
@@ -540,4 +629,26 @@ class _TrackActionsController extends PlaylistController {
           .toList(growable: false),
     );
   }
+}
+
+class _MobileDetailController extends PlaylistController {
+  @override
+  Future<List<MusicPlaylist>> build() async => <MusicPlaylist>[
+    MusicPlaylist(
+      id: 'playlist:phone',
+      name: '手机歌单',
+      isFavorites: false,
+      items: <PlaybackItem>[
+        PlaybackItem.plugin(
+          platform: 'Test',
+          musicId: 'phone-A',
+          title: '测试歌曲',
+          artist: '测试歌手',
+          album: '测试专辑',
+          duration: const Duration(minutes: 3, seconds: 20),
+          raw: const <String, Object?>{'id': 'phone-A'},
+        ),
+      ],
+    ),
+  ];
 }

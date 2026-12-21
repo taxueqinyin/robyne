@@ -27,9 +27,19 @@ class SettingsPage extends ConsumerWidget {
     final tokens = RobyneTheme.of(context).tokens;
     final colors = tokens.color;
     final metrics = ref.watch(activeThemeContentMetricsProvider);
-    final compactWidth =
-        WindowSizeClass.of(context).width != WindowWidthClass.expanded;
+    final layoutForm = RobyneLayoutForms.of(context);
+    final compactWidth = layoutForm.isMobile;
+    // Physical keyboard shortcuts are a desktop-only control. Both mobile
+    // compositions share the same three-tab settings surface.
+    final showShortcutsTab = layoutForm.isDesktop;
     final settings = ref.watch(settingsControllerProvider);
+    final tabs = <Tab>[
+      Tab(text: strings.resolve(ThemeStringKey.settingsTabGeneral)),
+      Tab(text: strings.resolve(ThemeStringKey.settingsTabAppearance)),
+      if (showShortcutsTab)
+        Tab(text: strings.resolve(ThemeStringKey.settingsTabShortcuts)),
+      Tab(text: strings.resolve(ThemeStringKey.settingsTabLyrics)),
+    ];
     return Padding(
       padding: EdgeInsets.fromLTRB(
         metrics.gutterFor(compact: compactWidth),
@@ -44,7 +54,7 @@ class SettingsPage extends ConsumerWidget {
         ),
         data: (settings) {
           return DefaultTabController(
-            length: 4,
+            length: tabs.length,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: <Widget>[
@@ -63,29 +73,7 @@ class SettingsPage extends ConsumerWidget {
                   width: WindowSizeClass.of(
                     context,
                   ).clampDimension(420, maxRatio: 0.92),
-                  child: TabBar(
-                    dividerColor: Colors.transparent,
-                    tabs: <Tab>[
-                      Tab(
-                        text: strings.resolve(
-                          ThemeStringKey.settingsTabGeneral,
-                        ),
-                      ),
-                      Tab(
-                        text: strings.resolve(
-                          ThemeStringKey.settingsTabAppearance,
-                        ),
-                      ),
-                      Tab(
-                        text: strings.resolve(
-                          ThemeStringKey.settingsTabShortcuts,
-                        ),
-                      ),
-                      Tab(
-                        text: strings.resolve(ThemeStringKey.settingsTabLyrics),
-                      ),
-                    ],
-                  ),
+                  child: TabBar(dividerColor: Colors.transparent, tabs: tabs),
                 ),
                 const SizedBox(height: 18),
                 Expanded(
@@ -93,7 +81,8 @@ class SettingsPage extends ConsumerWidget {
                     children: <Widget>[
                       _GeneralSettingsTab(settings: settings),
                       const ThemeSettingsTab(),
-                      _ShortcutSettingsTab(settings: settings),
+                      if (showShortcutsTab)
+                        _ShortcutSettingsTab(settings: settings),
                       _LyricsSettingsTab(settings: settings),
                     ],
                   ),

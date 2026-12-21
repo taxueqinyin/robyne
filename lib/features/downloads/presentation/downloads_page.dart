@@ -18,8 +18,7 @@ class DownloadsPage extends ConsumerWidget {
     final strings = ref.watch(activeThemeStringsProvider);
     final tokens = RobyneTheme.of(context).tokens;
     final metrics = ref.watch(activeThemeContentMetricsProvider);
-    final compactWidth =
-        WindowSizeClass.of(context).width != WindowWidthClass.expanded;
+    final compactWidth = RobyneLayoutForms.of(context).isMobile;
     final downloads = ref.watch(downloadControllerProvider);
     return DefaultTabController(
       length: 2,

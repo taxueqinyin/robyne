@@ -143,6 +143,9 @@ Future<void> _pumpDetail(
   WidgetTester tester, {
   _FakePlaylistController? controller,
 }) async {
+  tester.view.physicalSize =
+      const Size(1280, 900) * tester.view.devicePixelRatio;
+  addTearDown(tester.view.resetPhysicalSize);
   late ProviderContainer container;
   final playlistController = controller ?? _FakePlaylistController();
   await tester.pumpWidget(

@@ -84,11 +84,10 @@ void main() {
 
   // ------------------------------------------------------- responsive grid
   //
-  // Five viewports, each landing on a different cell of the size-class matrix
-  // (`window_size_class.dart:49`): expanded/expanded, expanded/medium,
-  // medium/expanded, compact/expanded and medium/*compact height*. The last
-  // one is the only set that shows the D7 degradation (no top bar), which is
-  // why a landscape phone cannot be represented by a portrait one.
+  // Five representative viewports cover the three supported forms: two
+  // desktop sizes, one tablet form and two mobile sizes. The last one is the
+  // only set that shows the D7 degradation (no top bar), which is why a
+  // landscape phone cannot be represented by a portrait one.
   group('responsive boards', () {
     for (final size in _ResponsiveSize.values) {
       for (final tab in _ResponsiveSize.skeletonTabs) {
@@ -179,11 +178,11 @@ enum _PhoneBoard {
       : const Size(400, 800);
 }
 
-/// The five viewports the skeleton tabs are captured at.
+/// The five viewports that represent the three supported shell forms.
 enum _ResponsiveSize {
   desktopWide('desktop-1360x900', 1360, 900),
   desktopMedium('desktop-960x700', 960, 700),
-  desktopNarrow('desktop-760x760', 760, 760),
+  tablet('tablet-760x760', 760, 760),
   phonePortrait('phone-400x800', 400, 800),
   phoneLandscape('phone-800x360', 800, 360);
 
@@ -360,21 +359,17 @@ Future<void> _capture(WidgetTester tester, String name) async {
   final layout = ProviderScope.containerOf(
     shell,
   ).read(activeThemePackageProvider).layout;
-  // The same form-factor decision the shell makes (`router.dart:153`). A
-  // medium-width window in landscape is a *phone*: its height is compact, so
-  // it cannot carry the desktop shell's rail plus bars. Re-deriving it here
-  // rather than always reading `layout.desktop` is what makes the landscape
-  // board's annotation match its pixels — the earlier version claimed a top
-  // bar on a 360dp-tall window that had already dropped it.
-  final sizeClass = WindowSizeClass.fromSize(size);
-  final isDesktopShell =
-      sizeClass.width == WindowWidthClass.expanded ||
-      (sizeClass.width == WindowWidthClass.medium &&
-          !sizeClass.isCompactHeight);
+  // The same three-form decision the shell makes. The tablet form is the
+  // mobile arrangement with its two tabs moved to the left edge; no viewport
+  // resolves to the old icon-only desktop rail.
+  final layoutForm = RobyneLayoutForms.fromSize(size);
+  final arrangement = switch (layoutForm) {
+    RobyneLayoutForm.desktop => layout.desktop.arrangement,
+    RobyneLayoutForm.phonePortrait => layout.mobile.arrangement,
+    RobyneLayoutForm.tablet => RobyneArrangement.tablet,
+  };
   final plan = RobyneShellPlan.resolve(
-    arrangement: isDesktopShell
-        ? layout.desktop.arrangement
-        : layout.mobile.arrangement,
+    arrangement: arrangement,
     width: size.width,
     height: size.height,
   );

@@ -832,6 +832,21 @@ class PlayerController extends AsyncNotifier<PlayerControllerState> {
     _setData(_current.copyWith(history: const <PlaybackHistoryEntry>[]));
   }
 
+  /// Removes exactly one visible history entry.
+  ///
+  /// The repository's whole-state save is the source of truth, so this does
+  /// not need a second single-entry persistence API.
+  Future<void> removeHistoryEntry(PlaybackHistoryEntry entry) async {
+    final remaining = _current.history
+        .where((candidate) => candidate != entry)
+        .toList(growable: false);
+    _setData(_current.copyWith(history: remaining));
+    if (!ref.mounted) {
+      return;
+    }
+    await ref.read(playerStateRepositoryProvider).save(_current);
+  }
+
   /// Appends [items] to the queue without disturbing what is playing.
   ///
   /// An empty queue is the one case where "append" and "replace" are the same
@@ -989,8 +1004,24 @@ class PlayerController extends AsyncNotifier<PlayerControllerState> {
     _setData(_current.copyWith(playbackMode: mode));
   }
 
+  /// Resolves the exact item a manual skip will play, without advancing
+  /// playback. The mobile swipe preview caches this item for the whole gesture,
+  /// then commits it directly, so the displayed target cannot differ from the
+  /// song that starts after release.
+  PlaybackItem? resolveNextItem(PlayerControllerState state) =>
+      _nextItemIn(state, manual: true);
+
+  PlaybackItem? resolvePreviousItem(PlayerControllerState state) {
+    final queue = state.queue;
+    if (queue.isEmpty) {
+      return null;
+    }
+    final index = state.currentIndex;
+    return queue[index <= 0 ? 0 : index - 1];
+  }
+
   Future<void> playNext() async {
-    final next = _nextItem(manual: true);
+    final next = resolveNextItem(_current);
     if (next == null) {
       await stop();
       return;
@@ -998,15 +1029,17 @@ class PlayerController extends AsyncNotifier<PlayerControllerState> {
     await playItem(next);
   }
 
+  Future<void> playNextItem(PlaybackItem item) async => playItem(item);
+
   Future<void> playPrevious() async {
-    final current = _current;
-    if (current.queue.isEmpty) {
+    final previous = resolvePreviousItem(_current);
+    if (previous == null) {
       return;
     }
-    final index = current.currentIndex;
-    final previousIndex = index <= 0 ? 0 : index - 1;
-    await playItem(current.queue[previousIndex]);
+    await playItem(previous);
   }
+
+  Future<void> playPreviousItem(PlaybackItem item) async => playItem(item);
 
   Future<void> handlePlaybackCompleted() async {
     if (_current.playbackMode == PlaybackMode.singleLoop) {
@@ -1217,8 +1250,10 @@ class PlayerController extends AsyncNotifier<PlayerControllerState> {
     return history.sublist(history.length - _historyLimit);
   }
 
-  PlaybackItem? _nextItem({bool manual = false}) {
-    final current = _current;
+  PlaybackItem? _nextItemIn(
+    PlayerControllerState current, {
+    bool manual = false,
+  }) {
     final queue = current.queue;
     if (queue.isEmpty) {
       return null;

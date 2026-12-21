@@ -69,6 +69,7 @@ import '../features/settings/presentation/settings_page.dart';
 import '../shared/widgets/window_control_button.dart';
 import '../shared/widgets/search_field_with_history.dart';
 import 'desktop_tray_controller.dart';
+import '../features/mobile/presentation/mobile_pages.dart';
 import 'navigation.dart';
 
 export 'navigation.dart'
@@ -144,24 +145,24 @@ class _RobyneShellState extends ConsumerState<RobyneShell> {
       unawaited(ref.read(desktopLyricWindowControllerProvider).sync(next));
     });
     final sizeClass = WindowSizeClass.of(context);
+    final layoutForm = RobyneLayoutForms.fromSizeClass(sizeClass);
+    final isDesktopShell = layoutForm.isDesktop;
+    // Layout follows the resolved size class, not the host platform. A
+    // resized desktop window is a phone/tablet shell and must get the same
+    // full-screen player as those devices; see ADR-001 D2.
+    final isMobilePlayer = layoutForm.isMobile;
     final mediaSize = MediaQuery.sizeOf(context);
     _watchNavigation(ref);
-    // D6 is about the shell's shape, not about "large enough to be pretty".
-    // A medium-width *desktop window* can afford a compact rail, but an
-    // 800x360 landscape phone cannot: its height is already carrying the
-    // player and bottom nav. Keeping those cases distinct is what prevents
-    // the historical ADR-001 regression from coming back.
-    final isDesktopShell =
-        sizeClass.width == WindowWidthClass.expanded ||
-        (sizeClass.width == WindowWidthClass.medium &&
-            !sizeClass.isCompactHeight);
     final layout = ref.watch(activeThemePackageProvider).layout;
 
-    // D6: the arrangement comes from the skin per form factor, D7: the
-    // application resolves it against the concrete viewport.
-    final arrangement = isDesktopShell
-        ? layout.desktop.arrangement
-        : layout.mobile.arrangement;
+    // One layout form decides the arrangement. The tablet form is the mobile
+    // arrangement with the same two tabs moved to the left edge; it never
+    // borrows the desktop rail or the desktop page stack.
+    final arrangement = switch (layoutForm) {
+      RobyneLayoutForm.desktop => layout.desktop.arrangement,
+      RobyneLayoutForm.phonePortrait => layout.mobile.arrangement,
+      RobyneLayoutForm.tablet => RobyneArrangement.tablet,
+    };
     final plan = RobyneShellPlan.resolve(
       arrangement: arrangement,
       width: mediaSize.width,
@@ -304,16 +305,23 @@ class _RobyneShellState extends ConsumerState<RobyneShell> {
     // The content material wraps the wash so a skin can frost or tint the
     // whole content plane, not just the chrome around it.
     final contentTokens = RobyneTheme.of(context).tokens;
-    // Pages must be able to tell whether the shell is drawing the global
-    // search field: the phone arrangement has no top bar at all, and D7 drops
-    // the top bar before the content when a window is too short. Without this
-    // the search page assumed a field it could not see, and a phone user had
-    // to return to the home header to search again.
+    // Desktop uses the legacy labelled rail and tab stack. Both mobile forms
+    // share one page composition with exactly two tabs; their only difference
+    // is where the shell places that tab bar.
+    Widget tabContent;
+    if (isDesktopShell) {
+      tabContent = _buildTabStack();
+    } else {
+      tabContent = Stack(
+        fit: StackFit.expand,
+        children: const <Widget>[SizedBox.shrink(), MobilePages()],
+      );
+    }
     Widget content = ShellChrome(
       topBarVisible: plan.topBarVisible,
       child: ThemeAmbient(
         artworkUrl: ref.watch(currentPlaybackItemProvider)?.artworkUrl,
-        child: _buildTabStack(),
+        child: tabContent,
       ),
     );
     if (!contentTokens.materials.content.isTransparent) {
@@ -407,69 +415,54 @@ class _RobyneShellState extends ConsumerState<RobyneShell> {
       ],
     );
 
-    final Widget body;
-    final navPlacement = plan.navSlot;
-    switch (navPlacement) {
-      case RobyneSlot.left:
-        body = Row(
+    final Widget body = switch (layoutForm) {
+      RobyneLayoutForm.desktop => _desktopBody(
+        plan: plan,
+        contentColumn: contentColumn,
+        sidebarWidth: sidebarWidth,
+      ),
+      RobyneLayoutForm.phonePortrait => SafeArea(
+        bottom: false,
+        child: Column(
           children: <Widget>[
-            _SideNav(
-              key: const Key('shell-nav-left'),
-              width: sidebarWidth ?? plan.leftExtent,
-              iconOnly: plan.navIconOnly,
-              edge: _SideNavEdge.right,
-              onWidthChanged: (width) => unawaited(
-                ref
-                    .read(settingsControllerProvider.notifier)
-                    .setSidebarWidth(width),
+            Expanded(child: contentColumn),
+            SizedBox(
+              height: plan.navBarBottomHeight,
+              child: _CompactTabBar(
+                placement: _CompactTabBarPlacement.bottom,
+                compactHeight: sizeClass.isCompactHeight,
+              ),
+            ),
+          ],
+        ),
+      ),
+      RobyneLayoutForm.tablet => SafeArea(
+        left: false,
+        child: Row(
+          children: <Widget>[
+            SizedBox(
+              width: plan.leftExtent,
+              child: _CompactTabBar(
+                placement: _CompactTabBarPlacement.left,
+                compactHeight: sizeClass.isCompactHeight,
               ),
             ),
             Expanded(child: contentColumn),
           ],
-        );
-      case RobyneSlot.right:
-        body = Row(
-          children: <Widget>[
-            Expanded(child: contentColumn),
-            _SideNav(
-              key: const Key('shell-nav-right'),
-              width: sidebarWidth ?? plan.rightExtent,
-              iconOnly: plan.navIconOnly,
-              edge: _SideNavEdge.left,
-              onWidthChanged: (width) => unawaited(
-                ref
-                    .read(settingsControllerProvider.notifier)
-                    .setSidebarWidth(width),
-              ),
-            ),
-          ],
-        );
-      case RobyneSlot.bottom:
-        body = SafeArea(
-          bottom: false,
-          child: Column(
-            children: <Widget>[
-              Expanded(child: contentColumn),
-              SizedBox(
-                height: plan.navBarBottomHeight,
-                child: _CompactTabBar(compactHeight: plan.navIconOnly),
-              ),
-            ],
-          ),
-        );
-      default:
-        // No nav region at all: an odd but survivable skin state. Content
-        // stays reachable through shortcuts and the now-playing surface.
-        body = contentColumn;
-    }
+        ),
+      ),
+    };
 
     // The immersive player and the discover drill-down are both page state
     // rather than Navigator routes, so Android's predictive back gesture never
     // sees them: from the system's point of view there is only the home route,
     // and "back" means "leave the app". Intercepting the pop closes whichever
     // one is open instead of minimising the whole app.
+    final mobileNavigation = ref.watch(mobileNavigationProvider);
+    final mobileSubPageOpen = !isDesktopShell && !mobileNavigation.isRoot;
     final discoverDrillDown =
         !immersive &&
+        !mobileSubPageOpen &&
         ref.watch(selectedTabProvider) == RobyneTab.discover &&
         ref.watch(
               discoverControllerProvider.select(
@@ -478,13 +471,15 @@ class _RobyneShellState extends ConsumerState<RobyneShell> {
             ) !=
             null;
     return PopScope(
-      canPop: !immersive && !discoverDrillDown,
+      canPop: !immersive && !mobileSubPageOpen && !discoverDrillDown,
       onPopInvokedWithResult: (didPop, _) {
         if (didPop) {
           return;
         }
         if (immersive) {
           immersiveClose();
+        } else if (mobileSubPageOpen) {
+          ref.read(mobileNavigationProvider.notifier).back();
         } else if (discoverDrillDown) {
           ref.read(discoverControllerProvider.notifier).closeDetail();
         }
@@ -500,6 +495,7 @@ class _RobyneShellState extends ConsumerState<RobyneShell> {
                   key: const Key('now-playing-immersive'),
                   child: NowPlayingPage(
                     immersive: true,
+                    mobile: isMobilePlayer,
                     showWindowControls: showWindowControls,
                     onClose: immersiveClose,
                   ),
@@ -547,6 +543,43 @@ class _RobyneShellState extends ConsumerState<RobyneShell> {
         ],
       ),
     );
+  }
+
+  Widget _desktopBody({
+    required RobyneShellPlan plan,
+    required Widget contentColumn,
+    required double? sidebarWidth,
+  }) {
+    void setSidebarWidth(double width) => unawaited(
+      ref.read(settingsControllerProvider.notifier).setSidebarWidth(width),
+    );
+    return switch (plan.navSlot) {
+      RobyneSlot.left => Row(
+        children: <Widget>[
+          _SideNav(
+            key: const Key('shell-nav-left'),
+            width: sidebarWidth ?? plan.leftExtent,
+            iconOnly: false,
+            edge: _SideNavEdge.right,
+            onWidthChanged: setSidebarWidth,
+          ),
+          Expanded(child: contentColumn),
+        ],
+      ),
+      RobyneSlot.right => Row(
+        children: <Widget>[
+          Expanded(child: contentColumn),
+          _SideNav(
+            key: const Key('shell-nav-right'),
+            width: sidebarWidth ?? plan.rightExtent,
+            iconOnly: false,
+            edge: _SideNavEdge.left,
+            onWidthChanged: setSidebarWidth,
+          ),
+        ],
+      ),
+      _ => contentColumn,
+    };
   }
 
   void _watchNavigation(WidgetRef ref) {
@@ -846,11 +879,12 @@ class _TabContent extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final mobile = RobyneLayoutForms.of(context).isMobile;
     return switch (tab) {
       RobyneTab.search => const SearchPage(),
       RobyneTab.discover => const DiscoverPage(),
       RobyneTab.library => const LibraryPage(),
-      RobyneTab.nowPlaying => const NowPlayingPage(),
+      RobyneTab.nowPlaying => NowPlayingPage(mobile: mobile),
       RobyneTab.queue => const QueuePage(),
       RobyneTab.playlists => const PlaylistsPage(),
       RobyneTab.downloads => const DownloadsPage(),
@@ -1116,50 +1150,24 @@ const List<_NavEntry> _secondaryNavEntries = <_NavEntry>[
   ),
 ];
 
-/// Every destination the shell can navigate to, primary and secondary.
+/// The two first-class destinations on a phone's bottom bar.
 ///
-/// This is the *catalog*; [_compactNavEntries] and [_navEntries] are the
-/// per-surface selections from it. The phone overflow needs the full set so a
-/// destination is never simply absent because no surface chose to list it.
-const List<_NavEntry> _allNavEntries = <_NavEntry>[
-  ..._navEntries,
-  ..._secondaryNavEntries,
-];
-
-/// The small set of first-class destinations on a phone's bottom bar.
-///
-/// The mockup deliberately keeps the phone bar short and reachable; the rest
-/// of the app remains available from those destinations and the settings
-/// surface rather than by scrolling nine equal tabs.
+/// The mobile composition has exactly two persistent roots. Their sub-pages
+/// are owned by `MobilePages`, so the bar never has to grow an overflow tab or
+/// a scrollable row of destinations.
 const List<_NavEntry> _compactNavEntries = <_NavEntry>[
   _NavEntry(
     RobyneTab.discover,
-    Icons.explore_outlined,
-    Icons.explore,
-    ThemeStringKey.tabDiscover,
+    Icons.music_note_outlined,
+    Icons.music_note,
+    ThemeStringKey.tabHome,
     ThemeIconKey.discover,
   ),
   _NavEntry(
-    RobyneTab.library,
-    Icons.library_music_outlined,
-    Icons.library_music,
-    ThemeStringKey.tabLibrary,
-    ThemeIconKey.library,
-  ),
-  // Material has no filled search glyph, so both states share one icon and
-  // the tab shows selection with colour alone.
-  _NavEntry(
-    RobyneTab.search,
-    Icons.search,
-    Icons.search,
-    ThemeStringKey.tabSearch,
-    ThemeIconKey.search,
-  ),
-  _NavEntry(
     RobyneTab.playlists,
-    Icons.favorite_border,
-    Icons.favorite,
-    ThemeStringKey.navLiked,
+    Icons.person_outline,
+    Icons.person,
+    ThemeStringKey.tabMine,
     ThemeIconKey.playlists,
   ),
 ];
@@ -1596,25 +1604,18 @@ class _SideNavState extends ConsumerState<_SideNav> {
   Widget build(BuildContext context) {
     final ref = this.ref;
     final width = _liveWidth;
-    final iconOnly = widget.iconOnly;
     final tokens = RobyneTheme.of(context).tokens;
     final colors = tokens.color;
     final comp = tokens.components.navBar;
     final selected = ref.watch(selectedTabProvider);
     final navigation = ref.watch(activeThemeNavigationProvider);
     final strings = ref.watch(activeThemeStringsProvider);
-    // Keep one rail rhythm instead of stacking labels under glyphs at an
-    // in-between width. The rail either has room for a normal row or it is
-    // deliberately icon-only.
-    // The rail is allowed to become a true capsule when the user drags it
-    // below the label threshold. Its floor keeps the 32dp targets from
-    // crowding, while the ceiling leaves the content column usable.
-    // The threshold is the plan's, not the rail's: `RobyneShellPlan.resolve`
-    // collapses a rail that lands below it, so a rail in the dead band
-    // never reaches this build. Sharing the constant keeps the two from
-    // drifting apart.
+    // Desktop is one of only three forms: it always keeps labelled rows.
+    // The icon-only rail was a fourth, medium-width state and is gone. A
+    // user-dragged narrow rail still hides labels to stay usable, but no
+    // viewport resolves to that as its own layout form.
     final labelBesideIcon = width >= RobyneShellPlan.navLabelMinWidth;
-    final showLabel = !iconOnly && labelBesideIcon;
+    final showLabel = labelBesideIcon;
     final compactRail = !showLabel;
     // The rail is the desktop surface, so it reads the desktop declarations.
     final shown = <_NavEntry>[
@@ -2519,147 +2520,18 @@ class _NavItem extends StatelessWidget {
   }
 }
 
-/// Compact (phone) navigation: a scrollable bottom tab bar.
+enum _CompactTabBarPlacement { bottom, left }
+
+/// The mobile composition's two tabs.
 ///
-/// Nine tabs do not fit on a phone screen, so the bar scrolls horizontally.
-/// The phone overflow entry: opens a sheet listing every destination the tab
-/// bar does not show.
-///
-/// A phone bar fits four or five entries, so the rest need *somewhere* to go.
-/// This is the second-level entry point the skin asks for via
-/// `ThemeOverflowSlot.moreTab`, and it is what keeps plugin import reachable on
-/// a phone instead of merely present in the tab list.
-class _MoreTab extends ConsumerWidget {
-  const _MoreTab({
-    super.key,
-    required this.entries,
-    required this.compactHeight,
-    required this.iconSize,
-  });
-
-  final List<_NavEntry> entries;
-  final bool compactHeight;
-  final double iconSize;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final tokens = RobyneTheme.of(context).tokens;
-    final colors = tokens.color;
-    final strings = ref.watch(activeThemeStringsProvider);
-    return InkWell(
-      onTap: () => _openSheet(context, ref),
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: <Widget>[
-          ThemeIconView(
-            slot: ThemeIconKey.more,
-            fallback: Icons.more_horiz,
-            size: iconSize,
-            color: colors.textSecondary,
-          ),
-          if (!compactHeight) ...<Widget>[
-            const SizedBox(height: 2),
-            Text(
-              strings.resolve(ThemeStringKey.navMore),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                color: colors.textSecondary,
-                fontSize: 11,
-                fontWeight: FontWeight.w400,
-              ),
-            ),
-          ],
-        ],
-      ),
-    );
-  }
-
-  void _openSheet(BuildContext context, WidgetRef ref) {
-    showModalBottomSheet<void>(
-      context: context,
-      showDragHandle: true,
-      // The sheet is content-sized by default, which on a landscape phone is
-      // more than the viewport can hold. Capping it keeps the header, handle
-      // and at least one action visible without changing the portrait look.
-      constraints: BoxConstraints(
-        maxHeight: MediaQuery.sizeOf(context).height * 0.7,
-      ),
-      builder: (sheetContext) {
-        return SafeArea(
-          child: Consumer(
-            builder: (sheetContext, sheetRef, _) {
-              final sheetTokens = RobyneTheme.of(sheetContext).tokens;
-              final sheetColors = sheetTokens.color;
-              final sheetStrings = sheetRef.watch(activeThemeStringsProvider);
-              final selected = sheetRef.watch(selectedTabProvider);
-              // A short viewport (landscape phone) cannot carry the full
-              // sheet, so the column scrolls instead of overflowing. The
-              // portrait layout is unchanged: everything still fits at 400x800.
-              return SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: <Widget>[
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(20, 8, 20, 12),
-                      child: Align(
-                        alignment: Alignment.centerLeft,
-                        child: Text(
-                          sheetStrings.resolve(ThemeStringKey.navMore),
-                          style: TextStyle(
-                            fontSize: 16,
-                            fontWeight: FontWeight.w700,
-                            color: sheetColors.textPrimary,
-                          ),
-                        ),
-                      ),
-                    ),
-                    for (final entry in entries)
-                      ListTile(
-                        leading: _NavIcon(
-                          entry: entry,
-                          selected: entry.tab == selected,
-                          size: 24,
-                          color: entry.tab == selected
-                              ? sheetColors.brandBase
-                              : sheetColors.textSecondary,
-                        ),
-                        title: Text(
-                          sheetStrings.resolve(entry.labelKey),
-                          style: TextStyle(
-                            color: entry.tab == selected
-                                ? sheetColors.brandBase
-                                : sheetColors.textPrimary,
-                            fontWeight: entry.tab == selected
-                                ? FontWeight.w600
-                                : FontWeight.w400,
-                          ),
-                        ),
-                        selected: entry.tab == selected,
-                        onTap: () {
-                          Navigator.of(sheetContext).pop();
-                          _selectShellTab(sheetRef, entry.tab);
-                        },
-                      ),
-                    const SizedBox(height: 12),
-                  ],
-                ),
-              );
-            },
-          ),
-        );
-      },
-    );
-  }
-}
-
+/// [placement] is the only difference between phone portrait and tablet: the
+/// entries, selection state and destinations are identical.
 class _CompactTabBar extends ConsumerWidget {
-  const _CompactTabBar({required this.compactHeight});
+  const _CompactTabBar({required this.placement, required this.compactHeight});
 
-  /// True when the window is short (landscape phone).
-  ///
-  /// The bar drops its text labels and shrinks so the content column keeps a
-  /// usable share of a ~360dp tall window.
+  final _CompactTabBarPlacement placement;
+
+  /// True when the window is short enough to drop the tab labels.
   final bool compactHeight;
 
   @override
@@ -2667,43 +2539,61 @@ class _CompactTabBar extends ConsumerWidget {
     final tokens = RobyneTheme.of(context).tokens;
     final colors = tokens.color;
     final comp = tokens.components.navBar;
-    final selected = ref.watch(selectedTabProvider);
-    final navigation = ref.watch(activeThemeNavigationProvider);
-    final visible = <_NavEntry>[
-      for (final entry in _compactNavEntries)
-        if (!navigation.isHidden(
-          _navKeyFor(entry.tab),
-          RobyneFormFactor.mobile,
-        ))
-          entry,
-    ];
-    final ordered = navigation.applyOrder(
-      visible,
-      RobyneFormFactor.mobile,
-      (nav) => _navKeyFor(nav.tab),
-    );
+    final mobileNavigation = ref.watch(mobileNavigationProvider);
+    final selectedRoot = mobileNavigation.root;
+    final onLeft = placement == _CompactTabBarPlacement.left;
     final iconSize = compactHeight ? 20.0 : 22.0;
-    final overflow = navigation.overflowFor(RobyneFormFactor.mobile);
-    // Every destination the phone bar does not show. `settings` is always
-    // there: it is the only route back to the appearance panel.
-    final rest = navigation.applyOrder(
-      <_NavEntry>[
-        for (final entry in _allNavEntries)
-          if (!ordered.any((nav) => nav.tab == entry.tab) ||
-              entry.tab == RobyneTab.settings)
-            entry,
-      ],
-      RobyneFormFactor.mobile,
-      (nav) => _navKeyFor(nav.tab),
-    );
-    final showMore =
-        overflow == ThemeOverflowSlot.moreTab &&
-        rest.any((entry) => entry.tab != RobyneTab.settings);
+    final key = Key(onLeft ? 'shell-nav-left' : 'shell-nav-bottom');
+
+    Widget tab(_NavEntry entry) {
+      final isSelected =
+          (entry.tab == RobyneTab.discover &&
+              selectedRoot == MobilePage.home) ||
+          (entry.tab == RobyneTab.playlists && selectedRoot == MobilePage.mine);
+      final foreground = isSelected ? comp.selectedItem : colors.textSecondary;
+      return Expanded(
+        child: InkWell(
+          onTap: () => ref
+              .read(mobileNavigationProvider.notifier)
+              .selectRoot(
+                entry.tab == RobyneTab.discover
+                    ? MobilePage.home
+                    : MobilePage.mine,
+              ),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: <Widget>[
+              _NavIcon(
+                entry: entry,
+                selected: isSelected,
+                size: iconSize,
+                color: foreground,
+              ),
+              // A left rail always has room for the two labels. A bottom bar
+              // drops them only on a genuinely short landscape phone.
+              if (!compactHeight || onLeft) ...<Widget>[
+                const SizedBox(height: 2),
+                _NavLabel(
+                  entry: entry,
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    color: foreground,
+                    fontSize: 11,
+                    fontWeight: isSelected ? FontWeight.w600 : FontWeight.w400,
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+      );
+    }
 
     return SafeArea(
       top: false,
+      left: !onLeft,
       child: SizedBox(
-        key: const Key('shell-nav-bottom'),
+        key: key,
         child: _GradientSurface(
           material: tokens.materials.navBar,
           gradient: comp.gradient,
@@ -2713,66 +2603,16 @@ class _CompactTabBar extends ConsumerWidget {
           tokens: tokens,
           child: Container(
             decoration: BoxDecoration(
-              border: Border(top: BorderSide(color: colors.borderSubtle)),
+              border: onLeft
+                  ? Border(right: BorderSide(color: colors.borderSubtle))
+                  : Border(top: BorderSide(color: colors.borderSubtle)),
             ),
-            child: Row(
-              children: <Widget>[
-                for (final entry in ordered)
-                  Expanded(
-                    child: Builder(
-                      builder: (context) {
-                        final isSelected = entry.tab == selected;
-                        final foreground = isSelected
-                            ? comp.selectedItem
-                            : colors.textSecondary;
-                        return InkWell(
-                          onTap: () {
-                            if (entry.tab == RobyneTab.playlists) {
-                              ref
-                                  .read(selectedPlaylistIdProvider.notifier)
-                                  .showLiked();
-                            }
-                            _selectShellTab(ref, entry.tab);
-                          },
-                          child: Column(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: <Widget>[
-                              _NavIcon(
-                                entry: entry,
-                                selected: isSelected,
-                                size: iconSize,
-                                color: foreground,
-                              ),
-                              if (!compactHeight) ...<Widget>[
-                                const SizedBox(height: 2),
-                                _NavLabel(
-                                  entry: entry,
-                                  style: TextStyle(
-                                    color: foreground,
-                                    fontSize: 11,
-                                    fontWeight: isSelected
-                                        ? FontWeight.w600
-                                        : FontWeight.w400,
-                                  ),
-                                ),
-                              ],
-                            ],
-                          ),
-                        );
-                      },
-                    ),
-                  ),
-                if (showMore)
-                  Expanded(
-                    child: _MoreTab(
-                      key: const Key('shell-nav-more'),
-                      entries: rest,
-                      compactHeight: compactHeight,
-                      iconSize: iconSize,
-                    ),
-                  ),
-              ],
-            ),
+            child: onLeft
+                ? Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: _compactNavEntries.map(tab).toList(),
+                  )
+                : Row(children: _compactNavEntries.map(tab).toList()),
           ),
         ),
       ),
