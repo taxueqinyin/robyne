@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/layout/window_size_class.dart';
+import '../../../core/layout/layout_state.dart';
 import '../../../core/errors/app_error.dart';
 import '../../../core/theme/domain/theme_materials.dart';
 import '../../../core/theme/application/theme_providers.dart';
@@ -1175,12 +1176,14 @@ class _VolumeSliderState extends State<_VolumeSlider> {
         final anchorBox = anchor?.findRenderObject() as RenderBox?;
         final overlayBox = Overlay.of(context).context.findRenderObject();
         // Hover can dirty the anchor before its new layout is flushed. Reading
-        // `localToGlobal` on that box asserts `debugNeedsLayout`; render the
-        // popover on the next frame instead of showing a red error screen.
+        // `localToGlobal` on that box asserts `debugNeedsLayout`, so the
+        // popover waits for the next frame instead of showing an error screen.
+        // `needsLayoutOf`, not the raw getter: `debugNeedsLayout` throws in a
+        // release build and the error widget would cover the whole window.
         if (anchorBox == null ||
-            anchorBox.debugNeedsLayout ||
+            needsLayoutOf(anchorBox) ||
             overlayBox is! RenderBox ||
-            overlayBox.debugNeedsLayout) {
+            needsLayoutOf(overlayBox)) {
           return const SizedBox.shrink();
         }
         final anchorTopLeft = anchorBox.localToGlobal(

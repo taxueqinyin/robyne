@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/layout/layout_state.dart';
 import '../../core/theme/application/theme_providers.dart';
 import '../../core/theme/domain/theme_strings.dart';
 import '../../features/downloads/application/download_providers.dart';
@@ -164,7 +165,7 @@ class SongActionsMenuButton extends ConsumerWidget {
           // A hover or focus change can mark the button dirty before its next
           // layout. `localToGlobal` asserts debugNeedsLayout on such a box, so
           // fall back to the pointer origin rather than crashing the frame.
-          final origin = box == null || box.debugNeedsLayout
+          final origin = box == null || needsLayoutOf(box)
               ? Offset.zero
               : box.localToGlobal(box.size.bottomLeft(Offset.zero));
           showSongActionsMenu(

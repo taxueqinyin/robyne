@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/layout/layout_state.dart';
 import '../../core/theme/application/theme_providers.dart';
 import '../../core/theme/domain/theme_strings.dart';
 import '../../core/theme/infrastructure/token_resolver.dart';
@@ -149,7 +150,7 @@ class _SearchFieldWithHistoryState
       // width. A box with pending layout still has a stale size, so it must
       // not be measured from a pointer-triggered frame.
       final box = _fieldKey.currentContext?.findRenderObject() as RenderBox?;
-      final width = box != null && !box.debugNeedsLayout
+      final width = box != null && !needsLayoutOf(box)
           ? box.size.width.toDouble()
           : 0.0;
       if (width != _fieldWidth) {
@@ -201,7 +202,7 @@ class _SearchFieldWithHistoryState
     // for the next layout; reading its size would assert debugNeedsLayout.
     void measureNow() {
       final box = _fieldKey.currentContext?.findRenderObject() as RenderBox?;
-      final width = box != null && !box.debugNeedsLayout
+      final width = box != null && !needsLayoutOf(box)
           ? box.size.width.toDouble()
           : 0.0;
       if (width > 0) {
@@ -522,7 +523,7 @@ class _SearchFieldWithHistoryState
     // with pending layout still has a stale size, and `localToGlobal` asserts
     // `debugNeedsLayout` in debug builds. Wait for the next layout instead of
     // turning a harmless hover into a red error screen.
-    if (box == null || !box.attached || !box.hasSize || box.debugNeedsLayout) {
+    if (box == null || !box.attached || !box.hasSize || needsLayoutOf(box)) {
       return false;
     }
     // Paint bounds in global coordinates: `globalToLocal` mis-converts for a

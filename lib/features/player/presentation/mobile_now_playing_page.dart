@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/layout/layout_state.dart';
 import '../../../core/theme/application/theme_providers.dart';
 import '../../../core/theme/domain/theme_strings.dart';
 import '../../../core/theme/infrastructure/token_resolver.dart';
@@ -286,7 +287,7 @@ class _MobileNowPlayingPageState extends ConsumerState<MobileNowPlayingPage> {
 
 Offset _anchorOf(BuildContext context) {
   final box = context.findRenderObject() as RenderBox?;
-  if (box == null || box.debugNeedsLayout) {
+  if (box == null || needsLayoutOf(box)) {
     return Offset.zero;
   }
   return box.localToGlobal(box.size.bottomLeft(Offset.zero)) +
