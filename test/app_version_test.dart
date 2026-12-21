@@ -14,7 +14,7 @@ void main() {
     expect(match, isNotNull, reason: 'pubspec.yaml has no version field');
     expect(appVersion, match!.group(1));
     expect(appVersion, matches(r'^\d+\.\d+\.\d+\+\d+$'));
-    expect(shortAppVersion, 'v1.2.0');
+    expect(shortAppVersion, 'v1.2.1');
     expect(appDisplayVersion, 'v$appVersion');
     expect(robyneRepositoryUrl, 'https://github.com/taxueqinyin/robyne');
   });
